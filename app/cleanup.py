@@ -12,6 +12,7 @@ from app.artifacts.base import ArtifactStore, PurgeResult
 from app.artifacts.postgres import PostgresArtifactStore
 from app.config import get_settings
 from app.db import ScanJobRow, create_engine, create_session_factory
+from app.logging import configure_logging
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +47,7 @@ async def run_cleanup(
 
 async def _main() -> None:
     settings = get_settings()
+    configure_logging(settings)
     engine = create_engine(settings)
     session_factory = create_session_factory(engine)
     store = PostgresArtifactStore(session_factory, settings)

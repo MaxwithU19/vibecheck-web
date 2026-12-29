@@ -17,6 +17,7 @@ from app.config import Settings, get_settings
 from app.db import create_engine, create_session_factory
 from app.factory import create_app
 from app.github import GitHubPreflight
+from app.logging import configure_logging
 from app.queue.taskiq import TaskiqScanQueue
 from app.routes import artifacts, badge, jobs, mcp, pages, raw
 from app.security.coalesce import ScanCoalescer
@@ -98,6 +99,7 @@ async def _lifespan(app: FastAPI):
 
 def create_production_app(settings: Settings | None = None) -> FastAPI:
     effective = settings or get_settings()
+    configure_logging(effective)
     app = _build_app(effective)
     app.router.lifespan_context = _lifespan
     return app

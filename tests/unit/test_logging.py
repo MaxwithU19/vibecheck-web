@@ -68,3 +68,32 @@ def test_configure_logging_emits_redacted_json(
     assert "[REDACTED]" in payload["event"]
     assert payload["request_id"] == "r-1"
     assert payload["job_id"] == "j-1"
+
+
+def test_production_app_configures_redacted_json_root_logging(settings: Settings) -> None:
+    from app.main import create_production_app
+
+    configured = settings.model_copy(update={"github_token": "secret-canary-value"})
+    create_production_app(configured)
+
+    handlers = [
+        handler
+        for handler in logging.getLogger().handlers
+        if isinstance(handler.formatter, JsonFormatter)
+        and "secret-canary-value" in handler.formatter.secrets
+    ]
+    assert handlers
+
+    record = logging.LogRecord(
+        "vibecheck.production",
+        logging.ERROR,
+        __file__,
+        1,
+        "failed with secret-canary-value",
+        (),
+        None,
+    )
+    payload = json.loads(handlers[-1].formatter.format(record))
+
+    assert payload["level"] == "ERROR"
+    assert payload["event"] == "failed with [REDACTED]"

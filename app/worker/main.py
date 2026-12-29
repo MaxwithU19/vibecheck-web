@@ -10,6 +10,7 @@ from app.artifacts.postgres import PostgresArtifactStore
 from app.config import Settings, get_settings
 from app.db import create_engine, create_session_factory
 from app.executor.subprocess import SubprocessScanExecutor
+from app.logging import configure_logging
 from app.models import ScanQueueMessage
 from app.queue.taskiq import SCAN_TASK_NAME, build_scan_broker
 from app.security.coalesce import ScanCoalescer
@@ -18,6 +19,7 @@ from app.worker.pipeline import run_scan_job
 from app.worker.repository import SqlAlchemyWorkerJobRepository
 
 settings = get_settings()
+configure_logging(settings)
 broker = build_scan_broker(settings)
 
 
