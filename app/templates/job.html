@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section
+  class="progress-shell"
+  data-job-progress
+  data-job-status="{{ job.status.value }}"
+  data-events-url="{{ events_url }}"
+  data-viewer-url="{{ viewer_url }}"
+  aria-labelledby="job-title"
+>
+  <div class="progress-header">
+    <div>
+      <p class="eyebrow">Live scan progress</p>
+      <h1 id="job-title">{{ job.repo.owner }}/{{ job.repo.name }}@{{ job.repo.short_sha }}</h1>
+      <p class="hero-lede" data-status-message>
+        {% if job.status.value == "failed" %}
+        This scan stopped before producing artifacts.
+        {% else %}
+        The job is queued and will advance as each scan stage completes.
+        {% endif %}
+      </p>
+    </div>
+    <span class="job-state" data-job-state>{{ job.status.value }}</span>
+  </div>
+
+  {% if job.status.value == "failed" %}
+  <div class="error-callout" role="alert">
+    <p class="callout-code">{{ job.error_code or "SCAN_FAILED" }}</p>
+    <p>{{ job.error_message or "The scan could not be completed." }}</p>
+    <a class="button button-primary" href="{{ retry_url }}">Try this repository again</a>
+  </div>
+  {% else %}
+  <div class="progress-track" aria-hidden="true"><span data-progress-bar></span></div>
+  <ol class="stage-list" aria-label="Scan stages">
+    <li data-stage="preflight" class="stage-item is-active">
+      <span class="stage-dot" aria-hidden="true"></span>
+      <div><strong>Preflight</strong><span>Validate the public repository and pin its commit.</span></div>
+    </li>
+    <li data-stage="cloning" class="stage-item">
+      <span class="stage-dot" aria-hidden="true"></span>
+      <div><strong>Cloning</strong><span>Fetch one commit into an isolated temporary directory.</span></div>
+    </li>
+    <li data-stage="scanning" class="stage-item">
+      <span class="stage-dot" aria-hidden="true"></span>
+      <div><strong>Scanning</strong><span>Run deterministic security and reliability checks.</span></div>
+    </li>
+    <li data-stage="mapping" class="stage-item">
+      <span class="stage-dot" aria-hidden="true"></span>
+      <div><strong>Mapping</strong><span>Build the architecture and dependency view.</span></div>
+    </li>
+    <li data-stage="briefing" class="stage-item">
+      <span class="stage-dot" aria-hidden="true"></span>
+      <div><strong>Briefing</strong><span>Turn findings into launch-readiness questions.</span></div>
+    </li>
+    <li data-stage="saving" class="stage-item">
+      <span class="stage-dot" aria-hidden="true"></span>
+      <div><strong>Saving</strong><span>Store bounded artifacts and publish the result.</span></div>
+    </li>
+  </ol>
+  {% endif %}
+
+  <div class="progress-footer">
+    <p class="connection-note" data-connection-status role="status">Connecting to live updates…</p>
+    <a href="{{ retry_url }}">Scan another commit</a>
+  </div>
+  <noscript>
+    <p class="error-callout">JavaScript is required for live progress and automatic redirect.</p>
+  </noscript>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/job.js" defer></script>
+{% endblock %}
