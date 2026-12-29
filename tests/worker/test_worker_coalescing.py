@@ -153,9 +153,7 @@ async def test_ten_concurrent_requests_coalesce_to_one_execution(settings: Setti
         fresh_rate_limit=100,
     )
 
-    results = await asyncio.gather(
-        *(intake.prepare(REPO, "a" * 64) for _ in range(10))
-    )
+    results = await asyncio.gather(*(intake.prepare(REPO, "a" * 64) for _ in range(10)))
 
     assert sum(result.disposition == "queued" for result in results) == 1
     assert sum(result.disposition == "coalesced" for result in results) == 9

@@ -128,10 +128,7 @@ async def run_scan_job(
                 code="JOB_NOT_FOUND",
                 detail="Scan job was not found.",
             )
-        if (
-            stored_job.repo != message.request.repo
-            or stored_job.offline != message.request.offline
-        ):
+        if stored_job.repo != message.request.repo or stored_job.offline != message.request.offline:
             result = _failed_result(
                 message,
                 code="JOB_MESSAGE_MISMATCH",
@@ -362,11 +359,7 @@ async def _existing_terminal_result(
         )
         if artifact is not None:
             artifacts[kind] = artifact.body
-    if (
-        summary is not None
-        and summary.sha == job.repo.sha
-        and set(artifacts) == set(ArtifactKind)
-    ):
+    if summary is not None and summary.sha == job.repo.sha and set(artifacts) == set(ArtifactKind):
         return ExecutionResult(
             job_id=job.job_id,
             status=ScanJobStatus.COMPLETE,

@@ -94,9 +94,9 @@ class QueueExecutor:
         ]
         for stage in stages:
             self.progress.append(stage)
-            data = {} if stage in {ScanStage.CLONING, ScanStage.SAVING} else {
-                "artifact": stage.value
-            }
+            data = (
+                {} if stage in {ScanStage.CLONING, ScanStage.SAVING} else {"artifact": stage.value}
+            )
             await progress_cb(stage, data)  # type: ignore[operator]
         if self.raise_timeout:
             raise ScanExecutionError("SCAN_TIMEOUT", "Scan exceeded the 60 second deadline.")

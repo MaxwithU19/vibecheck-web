@@ -85,8 +85,7 @@ def test_event_json_shape_matches_contract() -> None:
     )
 
     assert event.model_dump_json() == (
-        '{"event":"mapping","data":{"artifact":"map"},"seq":4,'
-        '"ts":"2026-12-29T12:00:00Z"}'
+        '{"event":"mapping","data":{"artifact":"map"},"seq":4,"ts":"2026-12-29T12:00:00Z"}'
     )
 
 

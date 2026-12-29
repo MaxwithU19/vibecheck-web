@@ -1,14 +1,23 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+import contextlib
+import inspect
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from redis.exceptions import WatchError
 
-from app.models import JobEvent, JobState, ScanJobStatus, ScanStage
+from app.models import (
+    ArtifactKind,
+    JobEvent,
+    JobState,
+    ScanJob,
+    ScanJobStatus,
+    ScanStage,
+)
 
 DEFAULT_STATE_TTL_SECONDS = 24 * 60 * 60
 _MAX_RETAINED_EVENTS = 64
@@ -107,3 +116,150 @@ class JobEventPublisher:
         if not isinstance(raw, str):
             raise ValueError("stored job state is not text")
         return JobState.model_validate_json(raw)
+
+
+def parse_last_event_id(value: str | None) -> int:
+    if value is None:
+        return 0
+    candidate = value.strip()
+    if not candidate.isdigit():
+        return 0
+    return int(candidate)
+
+
+def format_sse_frame(event: JobEvent) -> str:
+    return f"id: {event.seq}\nevent: {event.event.value}\ndata: {event.model_dump_json()}\n\n"
+
+
+def _is_terminal_stage(stage: ScanStage) -> bool:
+    return stage in {ScanStage.COMPLETE, ScanStage.FAILED}
+
+
+def _is_terminal_status(status: ScanJobStatus) -> bool:
+    return status in {
+        ScanJobStatus.COMPLETE,
+        ScanJobStatus.FAILED,
+        ScanJobStatus.EXPIRED,
+    }
+
+
+def _snapshot_event(job: ScanJob, seq: int, clock: Callable[[], datetime]) -> JobEvent:
+    repo = job.repo
+    if job.status is ScanJobStatus.FAILED:
+        return JobEvent(
+            event=ScanStage.FAILED,
+            data={
+                "code": job.error_code or "SCAN_FAILED",
+                "message": job.error_message or "Scan failed.",
+                "retryable": False,
+            },
+            seq=seq,
+            ts=job.finished_at or clock(),
+        )
+    return JobEvent(
+        event=ScanStage.COMPLETE,
+        data={
+            "result_url": f"/r/{repo.owner}/{repo.name}/{repo.short_sha}",
+            "summary_url": f"/api/r/{repo.owner}/{repo.name}/{repo.short_sha}/summary.json",
+            "artifact_kinds": [kind.value for kind in ArtifactKind],
+        },
+        seq=seq,
+        ts=job.finished_at or clock(),
+    )
+
+
+async def _read_state(redis: Any, job_id: UUID) -> JobState | None:
+    raw = await redis.get(state_key(job_id))
+    if raw is None:
+        return None
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8")
+    return JobState.model_validate_json(raw)
+
+
+async def _next_pubsub_message(pubsub: Any, timeout: float) -> Any:
+    getter = pubsub.get_message(ignore_subscribe_messages=True, timeout=timeout)
+    try:
+        return await asyncio.wait_for(getter, timeout=timeout + 0.5)
+    except TimeoutError:
+        return None
+
+
+async def _close_pubsub(pubsub: Any, channel: str) -> None:
+    with contextlib.suppress(Exception):
+        await pubsub.unsubscribe(channel)
+    closer = getattr(pubsub, "aclose", None) or getattr(pubsub, "close", None)
+    if closer is not None:
+        result = closer()
+        if inspect.isawaitable(result):
+            with contextlib.suppress(Exception):
+                await result
+
+
+async def stream_job_events(
+    redis: Any,
+    job_id: UUID,
+    *,
+    last_event_id: int = 0,
+    keepalive_seconds: float = 15.0,
+    initial_job: ScanJob | None = None,
+    clock: Callable[[], datetime] | None = None,
+) -> AsyncIterator[str]:
+    channel = channel_name(job_id)
+    pubsub = redis.pubsub()
+    seen_seq = max(0, last_event_id)
+    terminal_seen = False
+    now = clock or (lambda: datetime.now(UTC))
+
+    try:
+        await pubsub.subscribe(channel)
+        state = await _read_state(redis, job_id)
+
+        if state is not None:
+            for event in sorted(state.events, key=lambda item: item.seq):
+                if event.seq <= seen_seq:
+                    continue
+                seen_seq = event.seq
+                yield format_sse_frame(event)
+                if _is_terminal_stage(event.event):
+                    terminal_seen = True
+            if terminal_seen:
+                return
+            if state.status is ScanJobStatus.EXPIRED:
+                return
+            if _is_terminal_status(state.status) or (
+                initial_job is not None and _is_terminal_status(initial_job.status)
+            ):
+                if initial_job is not None:
+                    snapshot = _snapshot_event(initial_job, seen_seq + 1, now)
+                    yield format_sse_frame(snapshot)
+                return
+        elif initial_job is not None and _is_terminal_status(initial_job.status):
+            snapshot = _snapshot_event(initial_job, seen_seq + 1, now)
+            yield format_sse_frame(snapshot)
+            return
+
+        while not terminal_seen:
+            message = await _next_pubsub_message(pubsub, keepalive_seconds)
+            if message is None:
+                yield ": keepalive\n\n"
+                continue
+            if message.get("type") != "message":
+                continue
+            raw = message.get("data")
+            if isinstance(raw, bytes):
+                raw = raw.decode("utf-8")
+            if not isinstance(raw, str):
+                continue
+            try:
+                event = JobEvent.model_validate_json(raw)
+            except ValueError:
+                continue
+            if event.seq <= seen_seq:
+                continue
+            seen_seq = event.seq
+            yield format_sse_frame(event)
+            if _is_terminal_stage(event.event):
+                terminal_seen = True
+    finally:
+        await _close_pubsub(pubsub, channel)
