@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -61,6 +61,14 @@ class JobRepository(Protocol):
     async def get_job(self, job_id: UUID | str) -> ScanJob | None: ...
 
     async def insert(self, job: ScanJob) -> None: ...
+
+    async def mark_failed(
+        self,
+        job_id: UUID,
+        error_code: str,
+        error_message: str,
+        finished_at: datetime,
+    ) -> None: ...
 
 
 def _row_to_job(row: ScanJobRow) -> ScanJob:
@@ -167,6 +175,31 @@ class SqlAlchemyJobRepository:
         except IntegrityError as error:
             raise ActiveJobConflict() from error
 
+    async def mark_failed(
+        self,
+        job_id: UUID,
+        error_code: str,
+        error_message: str,
+        finished_at: datetime,
+    ) -> None:
+        async with self._session_factory() as session:
+            async with session.begin():
+                await session.execute(
+                    update(ScanJobRow)
+                    .where(
+                        ScanJobRow.job_id == job_id,
+                        ScanJobRow.status.in_(
+                            [ScanJobStatus.QUEUED.value, ScanJobStatus.RUNNING.value]
+                        ),
+                    )
+                    .values(
+                        status=ScanJobStatus.FAILED.value,
+                        error_code=error_code,
+                        error_message=error_message,
+                        finished_at=finished_at,
+                    )
+                )
+
 
 class ScanIntake:
     def __init__(
@@ -250,23 +283,37 @@ class ScanIntake:
             await self.coalescer.release(repo.owner, repo.name, repo.sha, job_id)
             return await self._resolve_lock(repo)
 
-        await self._publish_preflight(job)
-        request = ExecutionRequest(
-            job_id=job.job_id,
-            repo=repo,
-            offline=job.offline,
-            lock_key=lock,
-            deadline_seconds=self.settings.scan_deadline_seconds,
-        )
+        failure_kind = "PUBLISH_FAILED"
         try:
+            await self._publish_preflight(job)
+            failure_kind = "ENQUEUE_FAILED"
+            request = ExecutionRequest(
+                job_id=job.job_id,
+                repo=repo,
+                offline=job.offline,
+                lock_key=lock,
+                deadline_seconds=self.settings.scan_deadline_seconds,
+            )
             await self.queue.enqueue(ScanQueueMessage(job_id=job.job_id, request=request))
         except Exception as error:
-            await self.coalescer.release(repo.owner, repo.name, repo.sha, job_id)
-            raise AppError(
-                "SCAN_ENQUEUE_FAILED",
-                "Scan queue is temporarily unavailable.",
-                503,
-            ) from error
+            public_code = (
+                "SCAN_PUBLISH_FAILED" if failure_kind == "PUBLISH_FAILED" else "SCAN_ENQUEUE_FAILED"
+            )
+            public_message = (
+                "Scan progress is temporarily unavailable."
+                if failure_kind == "PUBLISH_FAILED"
+                else "Scan queue is temporarily unavailable."
+            )
+            try:
+                await self.job_repository.mark_failed(
+                    job.job_id,
+                    failure_kind,
+                    public_message,
+                    self._clock(),
+                )
+            finally:
+                await self.coalescer.release(repo.owner, repo.name, repo.sha, job_id)
+            raise AppError(public_code, public_message, 503) from error
         return self._result("queued", job)
 
     async def _find_completed(self, repo: RepoRef) -> ScanJob | None:

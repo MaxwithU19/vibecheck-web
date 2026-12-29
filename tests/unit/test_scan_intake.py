@@ -76,6 +76,27 @@ class MemoryJobRepository:
         self.jobs[job.job_id] = job
         self.active[key] = job
 
+    async def mark_failed(
+        self,
+        job_id: UUID,
+        error_code: str,
+        error_message: str,
+        finished_at: datetime,
+    ) -> None:
+        job = self.jobs[job_id]
+        failed = job.model_copy(
+            update={
+                "status": ScanJobStatus.FAILED,
+                "error_code": error_code,
+                "error_message": error_message,
+                "finished_at": finished_at,
+            }
+        )
+        self.jobs[job_id] = failed
+        key = (failed.repo.owner, failed.repo.name, failed.repo.sha)
+        if self.active.get(key) is not None and self.active[key].job_id == job_id:
+            self.active.pop(key)
+
 
 class MemoryQueue:
     def __init__(self) -> None:
@@ -208,6 +229,69 @@ async def test_rate_denial_releases_lock_and_returns_retry(settings: Settings) -
     assert error.value.retry_after == 3600
     assert await queue.count() == 1
     assert await redis.get(lock_key(second_repo.owner, second_repo.name, second_repo.sha)) is None
+    await redis.aclose()
+
+
+async def test_publish_failure_marks_job_failed_and_allows_retry(
+    settings: Settings,
+) -> None:
+    intake, queue, repository, redis, limiter = await build_intake(settings)
+    repo = make_repo()
+    original_publish = redis.publish
+
+    async def failing_publish(_channel: str, _payload: str) -> int:
+        raise RuntimeError("redis unavailable")
+
+    redis.publish = failing_publish  # type: ignore[method-assign]
+    with pytest.raises(Exception) as first_error:
+        await intake.prepare(repo, "4" * 64)
+    assert first_error.value.code == "SCAN_PUBLISH_FAILED"
+    assert first_error.value.status_code == 503
+    assert not repository.active
+    failed = next(iter(repository.jobs.values()))
+    assert failed.status == ScanJobStatus.FAILED
+    assert failed.error_code == "PUBLISH_FAILED"
+    assert (await redis.get(lock_key(repo.owner, repo.name, repo.sha))) is None
+    assert await queue.count() == 0
+
+    redis.publish = original_publish  # type: ignore[method-assign]
+    retry = await intake.prepare(repo, "4" * 64)
+
+    assert retry.disposition == "queued"
+    assert retry.job.job_id != failed.job_id
+    assert await queue.count() == 1
+    assert await limiter.count("scan", "4" * 64) == 2
+    await redis.aclose()
+
+
+async def test_enqueue_failure_marks_job_failed_and_allows_retry(
+    settings: Settings,
+) -> None:
+    intake, queue, repository, redis, _limiter = await build_intake(settings)
+    repo = make_repo()
+    original_enqueue = queue.enqueue
+
+    async def failing_enqueue(_message: object) -> None:
+        raise RuntimeError("taskiq unavailable")
+
+    queue.enqueue = failing_enqueue  # type: ignore[method-assign]
+    with pytest.raises(Exception) as first_error:
+        await intake.prepare(repo, "5" * 64)
+    assert first_error.value.code == "SCAN_ENQUEUE_FAILED"
+    assert first_error.value.status_code == 503
+    assert not repository.active
+    failed = next(iter(repository.jobs.values()))
+    assert failed.status == ScanJobStatus.FAILED
+    assert failed.error_code == "ENQUEUE_FAILED"
+    assert (await redis.get(lock_key(repo.owner, repo.name, repo.sha))) is None
+    assert await queue.count() == 0
+
+    queue.enqueue = original_enqueue  # type: ignore[method-assign]
+    retry = await intake.prepare(repo, "5" * 64)
+
+    assert retry.disposition == "queued"
+    assert retry.job.job_id != failed.job_id
+    assert await queue.count() == 1
     await redis.aclose()
 
 
