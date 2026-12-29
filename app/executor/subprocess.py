@@ -516,9 +516,18 @@ class SubprocessScanExecutor:
             for stage, _argv in follow_up:
                 await progress_cb(stage, {"artifact": stage.value})
             if follow_up:
-                await asyncio.gather(
-                    *(_run_stage(stage, argv, emit_progress=False) for stage, argv in follow_up)
-                )
+                tasks = [
+                    asyncio.create_task(_run_stage(stage, argv, emit_progress=False))
+                    for stage, argv in follow_up
+                ]
+                try:
+                    await asyncio.gather(*tasks)
+                except BaseException:
+                    for task in tasks:
+                        if not task.done():
+                            task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+                    raise
 
             if out_dir.is_symlink() or not out_dir.is_dir():
                 raise ScanExecutionError("INVALID_ARTIFACT", _FAILURE_MESSAGES["INVALID_ARTIFACT"])

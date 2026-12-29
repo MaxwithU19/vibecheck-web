@@ -154,6 +154,12 @@ def test_secret_values_ignore_word_like_default_password(
     assert "vibecheck" not in loaded.secret_values
 
 
+def test_short_custom_password_is_still_a_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://user:abc123@db.internal:5432/app")
+    loaded = get_settings()
+    assert "abc123" in loaded.secret_values
+
+
 def test_settings_are_frozen(monkeypatch: pytest.MonkeyPatch) -> None:
     loaded = get_settings()
     with pytest.raises(ValidationError):
