@@ -292,9 +292,9 @@ docker compose exec postgres psql -U vibecheck -d vibecheck
 docker compose down -v
 ```
 
-The Docker build installs VibeCheck from
-`git+https://github.com/MaxwithU19/vibecheck.git@v2.2.1`. Override the ref for a local
-experiment with `docker compose build --build-arg VIBECHECK_GIT_REF=<ref>`.
+The Docker build installs VibeCheck from the immutable commit
+`51979b3010021637ec6745ed59e4517352a10282` on the upstream `v2.2` branch. Override the
+ref for a local experiment with `docker compose build --build-arg VIBECHECK_GIT_REF=<ref>`.
 
 ### Endpoints
 

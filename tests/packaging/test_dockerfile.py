@@ -47,9 +47,9 @@ def test_every_runtime_scanner_is_resolvable_on_scrubbed_path() -> None:
         assert f"/usr/local/bin/{binary}" in text
 
 
-def test_dockerfile_installs_vibecheck_at_required_version() -> None:
+def test_dockerfile_installs_vibecheck_at_an_immutable_audited_ref() -> None:
     text = _dockerfile()
-    assert "ARG VIBECHECK_GIT_REF=v2.2.1" in text
+    assert "ARG VIBECHECK_GIT_REF=51979b3010021637ec6745ed59e4517352a10282" in text
     assert "git+https://github.com/MaxwithU19/vibecheck.git@${VIBECHECK_GIT_REF}" in text
     assert "vibecheck @ git+" in text
 
