@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import resource
 import shutil
@@ -28,6 +29,8 @@ from app.models import (
     ScanStage,
     SeverityCounts,
 )
+
+logger = logging.getLogger("vibecheck.web.executor")
 
 _OUTPUT_LIMIT = 256 * 1024
 _SIZE_POLL_SECONDS = 0.25
@@ -507,6 +510,13 @@ class SubprocessScanExecutor:
                         command.failure_code, _FAILURE_MESSAGES[command.failure_code]
                     )
                 if command.returncode != 0:
+                    tail = command.stderr.decode("utf-8", errors="replace")[-600:]
+                    logger.warning(
+                        "scan command failed: stage=%s returncode=%s stderr_tail=%s",
+                        stage.value,
+                        command.returncode,
+                        tail,
+                    )
                     raise ScanExecutionError("SCAN_FAILED", _FAILURE_MESSAGES["SCAN_FAILED"])
 
             # The scan pass feeds the report; map and brief re-read the repository and
