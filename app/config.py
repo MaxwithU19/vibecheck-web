@@ -103,7 +103,7 @@ class Settings(BaseSettings):
     meta_cache_ttl_seconds: int = Field(default=300, ge=1, le=300)
     scan_lock_ttl_seconds: int = Field(default=180, ge=60, le=300)
     clone_timeout_seconds: int = Field(default=20, ge=5, le=20)
-    scan_deadline_seconds: int = Field(default=60, ge=30, le=60)
+    scan_deadline_seconds: int = Field(default=60, ge=30, le=120)
     sse_keepalive_seconds: int = Field(default=15, ge=5, le=30)
     trusted_proxy_hops: int = Field(default=1, ge=0, le=5)
     ip_hash_secret: str = "local-dev-ip-hash-secret"

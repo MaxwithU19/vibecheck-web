@@ -179,7 +179,7 @@ class ExecutionRequest(ContractModel):
     repo: RepoRef
     offline: bool
     lock_key: str
-    deadline_seconds: int = Field(default=60, ge=1, le=60)
+    deadline_seconds: int = Field(default=60, ge=1, le=120)
 
 
 class ExecutionResult(ContractModel):

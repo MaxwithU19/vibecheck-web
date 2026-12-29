@@ -54,6 +54,8 @@ services:
         value: "5"
       - key: ARTIFACT_TTL_HOURS
         value: "24"
+      - key: SCAN_DEADLINE_SECONDS
+        value: "120"
       - key: IP_HASH_SECRET
         generateValue: true
       - key: TRUSTED_PROXY_HOPS
@@ -92,6 +94,8 @@ services:
         value: "true"
       - key: ARTIFACT_TTL_HOURS
         value: "24"
+      - key: SCAN_DEADLINE_SECONDS
+        value: "120"
       - key: IP_HASH_SECRET
         generateValue: true
       - key: WORKER_CONCURRENCY
@@ -129,6 +133,8 @@ services:
         value: https://vibecheck-web.onrender.com
       - key: ARTIFACT_TTL_HOURS
         value: "24"
+      - key: SCAN_DEADLINE_SECONDS
+        value: "120"
       - key: IP_HASH_SECRET
         generateValue: true
       - key: LOG_LEVEL
