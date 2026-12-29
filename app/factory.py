@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import Settings
 from app.errors import AppError
+from app.health import router as health_router
 
 logger = logging.getLogger("vibecheck.web")
 
@@ -74,6 +75,7 @@ def create_app(
             },
         )
 
+    app.include_router(health_router)
     for router in extra_routers:
         app.include_router(router)
     return app
