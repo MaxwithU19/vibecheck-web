@@ -64,7 +64,7 @@ services:
   - type: worker
     name: vibecheck-worker
     runtime: docker
-    plan: 0.5c-512mb
+    plan: 1c-2g
     region: oregon
     dockerfilePath: ./Dockerfile
     dockerContext: .
