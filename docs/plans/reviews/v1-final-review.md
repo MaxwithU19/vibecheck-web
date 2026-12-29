@@ -88,8 +88,36 @@ No authentication, rate-limit bypass, SSRF hole, XSS, sandbox escape, secret can
 - AI invocation scan — `git grep -n -e 'AI' -e '--ai'` found documentation/test references only; `SubprocessScanExecutor._vibecheck_argv` has fixed arguments and never passes `--ai`.
 - Docker spot-check — Docker 29.1.3 / Compose v5.2.0 present; `Dockerfile` runs as `USER vibecheck` (UID 1001) and includes `ruff`, `bandit`, `pip-audit`, `semgrep`, `gitleaks`, `eslint`, and `npm`.
 
-## Final verdict
+## Round 1 final verdict
 
-**RELEASE READY: no**
+**RELEASE READY: no (superseded by Round 2)**
 
 F-01 breaks previously shared immutable scan URLs, F-02 leaves the security logging contract unwired, F-03 makes the checked-in CI gate fail from a clean checkout, and F-04 makes the required test gate intermittently red.
+
+## Round 2 re-review
+
+**Reviewed commits:** `fe591d0`, `170bc3f`, `f3040fa`, `e0f55d4`
+
+**Review date:** 2026-12-29
+
+**HEAD:** `e0f55d4a24eba5417c1b5b01955e53fc4d2e4039`
+
+### Resolution status
+
+- **F-01 — RESOLVED.** Each completed job now persists its `RepoSummary` in `scan_jobs.summary`; migration `0002_scan_job_summary` is reversible. `get_summary(owner, repo, short_sha)` is implemented in both stores and used by viewer, artifact, and summary routes. Regression coverage writes two commits and confirms both viewer, artifact, and summary endpoints remain readable after the newer scan.
+- **F-02 — RESOLVED.** `configure_logging(settings)` is now called by the production web factory, worker entrypoint, and cleanup entrypoint before their services emit logs. The new production test verifies that the root logger uses `JsonFormatter` and redacts a configured secret canary.
+- **F-03 — RESOLVED.** CI installs the `e2e` extra and Playwright Chromium before running the full test suite. The five formatting violations were corrected; `ruff format --check` now passes across 105 files. CI workflow assertions cover the new steps.
+- **F-04 — RESOLVED.** The descendant-cleanup regression test now uses a 10-second executor deadline and 15-second outer bound. A failure to kill the process group still surfaces as a failed scan or timeout, while normal process startup no longer causes a wall-clock flake.
+
+### Round 2 live verification
+
+- `python3 -m pytest tests -q` — **435 passed, 5 skipped in 30.75s** (`/tmp/vcw-round2-pytest-q.log`); the five skips remain the environment-gated PostgreSQL tests.
+- `python3 -m ruff check .` — **All checks passed** (`/tmp/vcw-round2-ruff.log`).
+- `python3 -m ruff format --check app tests scripts` — **105 files already formatted** (`/tmp/vcw-round2-format.log`).
+- `python3 scripts/render_validate.py` — **PASS**, including keyvalue and no-disk invariants (`/tmp/vcw-round2-render.log`).
+- MCP ASGI smoke — discover, initialize, tools/list, tools/call, bad Origin 403, oversized body 413, and GET 405: **1 passed** (`/tmp/vcw-round2-mcp-smoke.log`).
+- Diff review found no new functional, security, concurrency, or test-coverage regression in the four fix commits.
+
+## Round 2 final verdict
+
+**RELEASE READY: yes**
