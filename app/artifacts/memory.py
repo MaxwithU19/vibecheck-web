@@ -110,6 +110,9 @@ class MemoryArtifactStore:
     async def get_job(self, job_id: UUID) -> ScanJob | None:
         return self._jobs.get(job_id)
 
+    async def get_completed_job(self, owner: str, repo: str, sha: str) -> ScanJob | None:
+        return self._newest_job(owner, repo, sha=sha)
+
     def _newest_job(
         self,
         owner: str,

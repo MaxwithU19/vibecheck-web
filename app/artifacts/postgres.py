@@ -14,11 +14,22 @@ from app.db import RepoLatestRow, ScanArtifactRow, ScanJobRow
 from app.models import (
     ArtifactKind,
     ArtifactPayload,
+    RepoRef,
     RepoSummary,
     ScanBundle,
     ScanJob,
     ScanJobStatus,
 )
+
+
+def job_repo_from_row(row: ScanJobRow) -> RepoRef:
+    return RepoRef(
+        owner=row.owner,
+        name=row.repo,
+        repo_id=row.repo_id,
+        default_branch=row.default_branch,
+        sha=row.sha.strip(),
+    )
 
 
 class PostgresArtifactStore:
@@ -149,6 +160,39 @@ class PostgresArtifactStore:
             etag=compressed.sha256,
             job_id=job_row.job_id,
             expires_at=job_row.expires_at,
+        )
+
+    async def get_completed_job(self, owner: str, repo: str, sha: str) -> ScanJob | None:
+        now = self._clock()
+        statement = (
+            select(ScanJobRow)
+            .where(
+                ScanJobRow.owner == owner,
+                ScanJobRow.repo == repo,
+                ScanJobRow.sha == sha,
+                ScanJobRow.status == ScanJobStatus.COMPLETE.value,
+                ScanJobRow.expires_at > now,
+            )
+            .order_by(ScanJobRow.finished_at.desc(), ScanJobRow.created_at.desc())
+            .limit(1)
+        )
+        async with self._session_factory() as session:
+            row = (await session.execute(statement)).scalar_one_or_none()
+        if row is None:
+            return None
+        return ScanJob(
+            job_id=row.job_id,
+            repo=job_repo_from_row(row),
+            status=ScanJobStatus(row.status),
+            offline=row.offline,
+            attempts=row.attempts,
+            created_at=row.created_at,
+            started_at=row.started_at,
+            finished_at=row.finished_at,
+            heartbeat_at=row.heartbeat_at,
+            expires_at=row.expires_at,
+            error_code=row.error_code,
+            error_message=row.error_message,
         )
 
     async def get_latest_summary(self, owner: str, repo: str) -> RepoSummary | None:
