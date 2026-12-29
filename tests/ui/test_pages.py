@@ -140,7 +140,7 @@ async def test_post_scans_returns_contract_and_location(ui_factory: Any) -> None
     async with _client(harness) as client:
         response = await client.post(
             "/api/scans",
-            json={"url": "https://github.com/octocat/Hello-World"},
+            json={"repo_url": "https://github.com/octocat/Hello-World"},
         )
 
     assert response.status_code == 202
@@ -159,7 +159,7 @@ async def test_post_scans_returns_200_for_cached_scan(ui_factory: Any) -> None:
     async with _client(harness) as client:
         response = await client.post(
             "/api/scans",
-            json={"url": "https://github.com/octocat/Hello-World"},
+            json={"repo_url": "https://github.com/octocat/Hello-World"},
         )
 
     assert response.status_code == 200
@@ -177,7 +177,7 @@ async def test_post_scans_rejects_invalid_json_and_url(ui_factory: Any) -> None:
         )
         invalid_url = await client.post(
             "/api/scans",
-            json={"url": "https://github.com.evil.test/octocat/Hello-World"},
+            json={"repo_url": "https://github.com.evil.test/octocat/Hello-World"},
         )
 
     assert malformed.status_code == 400

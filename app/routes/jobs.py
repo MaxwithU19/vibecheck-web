@@ -244,10 +244,17 @@ async def create_scan(request: Request) -> JSONResponse:
 
 @router.get("/jobs/{job_id}", response_model=None)
 async def job_page(request: Request, job_id: str) -> Any:
-    parsed_id = _parse_job_id(job_id)
-    job = await _job_repository(request).get_job(parsed_id)
+    try:
+        parsed_id = _parse_job_id(job_id)
+        job = await _job_repository(request).get_job(parsed_id)
+    except AppError as error:
+        from app.routes.pages import render_error_page
+
+        return render_error_page(request, error)
     if job is None:
-        raise _job_not_found()
+        from app.routes.pages import render_error_page
+
+        return render_error_page(request, _job_not_found())
     if job.status is ScanJobStatus.COMPLETE:
         return RedirectResponse(
             _result_url(job),
@@ -259,6 +266,8 @@ async def job_page(request: Request, job_id: str) -> Any:
         "job": job,
         "events_url": _events_url(job),
         "result_url": _result_url(job),
+        "viewer_url": _result_url(job),
+        "retry_url": f"/{job.repo.owner}/{job.repo.name}",
     }
     templates = getattr(request.app.state, "templates", None)
     if templates is None:

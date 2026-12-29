@@ -10,15 +10,15 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.errors import AppError
 from app.github import GitHubPreflight
-from app.models import ArtifactKind, RepoSummary, ScanJob, ScanJobStatus
+from app.models import ArtifactKind, RepoSummary, ScanJob
 from app.services.scan_intake import SqlAlchemyJobRepository
-from app.urls import RESERVED_OWNERS, parse_github_url, parse_route_repo
+from app.urls import RESERVED_OWNERS, parse_route_repo
 
 router = APIRouter()
 
@@ -236,56 +236,6 @@ async def landing(request: Request) -> HTMLResponse:
             "trust_points": TRUST_POINTS,
         },
     )
-
-
-@router.post("/api/scans")
-async def create_scan(request: Request) -> JSONResponse:
-    scan_request = await _read_scan_request(request)
-    parsed = parse_github_url(scan_request.url)
-    preflight = _get_preflight(request)
-    repo = await preflight.resolve(parsed.owner, parsed.name)
-    intake = _get_intake(request)
-    result = await intake.prepare(repo, _ip_hash(request))
-
-    status_code = 200 if result.disposition == "cached" else 202
-    headers = _no_store_headers()
-    if status_code == 202:
-        headers["Location"] = f"/jobs/{result.job.job_id}"
-    return JSONResponse(
-        status_code=status_code,
-        content={
-            "job_id": str(result.job.job_id),
-            "status": result.job.status.value,
-            "result_url": result.result_url,
-            "events_url": f"/api/jobs/{result.job.job_id}/events",
-        },
-        headers=headers,
-    )
-
-
-@router.get("/jobs/{job_id}", response_class=HTMLResponse, response_model=None)
-async def job_progress(request: Request, job_id: str) -> HTMLResponse | RedirectResponse:
-    try:
-        parsed_job_id = _parse_job_id(job_id)
-        job = await _get_job(request, parsed_job_id)
-        viewer_url = _viewer_url(job.repo.owner, job.repo.name, job.repo.short_sha)
-        if job.status == ScanJobStatus.COMPLETE:
-            return _redirect(viewer_url, 303)
-        if job.status == ScanJobStatus.EXPIRED:
-            raise AppError("SCAN_EXPIRED", "This scan has expired.", 410)
-        return _html_response(
-            request,
-            "job.html",
-            {
-                "title": f"Scanning {job.repo.owner}/{job.repo.name} — VibeCheck Web",
-                "job": job,
-                "events_url": f"/api/jobs/{job.job_id}/events",
-                "viewer_url": viewer_url,
-                "retry_url": f"/{job.repo.owner}/{job.repo.name}",
-            },
-        )
-    except AppError as error:
-        return render_error_page(request, error)
 
 
 @router.get("/r/{owner}/{repo}/{short_sha}", response_class=HTMLResponse)

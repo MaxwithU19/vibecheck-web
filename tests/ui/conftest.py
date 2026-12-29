@@ -36,6 +36,7 @@ from app.models import (
     SeverityCounts,
 )
 from app.routes.artifacts import router as artifacts_router
+from app.routes.jobs import router as jobs_router
 from app.routes.pages import router as pages_router
 
 NOW = datetime(2026, 12, 29, 12, 0, tzinfo=UTC)
@@ -217,6 +218,7 @@ async def ui_factory(settings: Settings) -> Callable[..., Any]:
         app.state.github_preflight = preflight
         app.state.scan_intake = intake
         app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+        app.include_router(jobs_router)
         app.include_router(pages_router)
         return UIHarness(
             app=app,
@@ -285,6 +287,8 @@ def _install_sse_stub(app: FastAPI) -> None:
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+    app.router.routes.insert(0, app.router.routes.pop())
 
 
 @pytest.fixture
