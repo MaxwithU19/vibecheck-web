@@ -582,25 +582,38 @@ class SubprocessScanExecutor:
                 and _directory_size(worktree_root) > max_worktree_bytes
             ):
                 failure_code = "CHECKOUT_TOO_LARGE"
-            if failure_code is not None and process.returncode is None:
+
+            if failure_code is not None:
                 await self._kill_process_group(process)
-            await process.wait()
-            stdout, stderr = await asyncio.gather(*readers)
+                await process.wait()
+                self._close_process_transports(process)
+                await self._cancel_readers(readers)
+                stdout, stderr = b"", b""
+            else:
+                await process.wait()
+                await self._kill_process_group(process)
+                drain_timeout = max(0.0, deadline - loop.time())
+                try:
+                    stdout, stderr = await asyncio.wait_for(
+                        asyncio.gather(*readers),
+                        timeout=drain_timeout,
+                    )
+                except TimeoutError:
+                    failure_code = timeout_code
+                    self._close_process_transports(process)
+                    await self._cancel_readers(readers)
+                    stdout, stderr = b"", b""
             if failure_code is None and overflow.is_set():
                 failure_code = "INVALID_ARTIFACT"
         except asyncio.CancelledError:
             await self._kill_process_group(process)
-            for reader in readers:
-                reader.cancel()
-            await asyncio.gather(*readers, return_exceptions=True)
+            self._close_process_transports(process)
+            await self._cancel_readers(readers)
             raise
         finally:
-            if process.returncode is None:
-                await self._kill_process_group(process)
-            for reader in readers:
-                if not reader.done():
-                    reader.cancel()
-            await asyncio.gather(*readers, return_exceptions=True)
+            await self._kill_process_group(process)
+            self._close_process_transports(process)
+            await self._cancel_readers(readers)
 
         return _CommandResult(
             returncode=process.returncode if process.returncode is not None else -1,
@@ -634,13 +647,29 @@ class SubprocessScanExecutor:
 
     @staticmethod
     async def _kill_process_group(process: asyncio.subprocess.Process) -> None:
-        if process.returncode is not None:
-            return
         try:
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
             pass
-        try:
-            await asyncio.wait_for(process.wait(), timeout=2.0)
-        except TimeoutError:
-            pass
+        if process.returncode is None:
+            try:
+                await asyncio.wait_for(process.wait(), timeout=2.0)
+            except TimeoutError:
+                pass
+
+    @staticmethod
+    def _close_process_transports(process: asyncio.subprocess.Process) -> None:
+        for stream in (process.stdout, process.stderr):
+            transport = getattr(stream, "_transport", None)
+            if transport is not None:
+                transport.close()
+        transport = getattr(process, "_transport", None)
+        if transport is not None:
+            transport.close()
+
+    @staticmethod
+    async def _cancel_readers(readers: tuple[asyncio.Task[bytes], ...]) -> None:
+        for reader in readers:
+            if not reader.done():
+                reader.cancel()
+        await asyncio.gather(*readers, return_exceptions=True)

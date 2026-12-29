@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -67,6 +69,13 @@ if "clone" in args:
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
         (OBS / "child.pid").write_text(str(child.pid), encoding="utf-8")
         time.sleep(30)
+    if mode in {{"orphan", "escaped_orphan"}}:
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            start_new_session=(mode == "escaped_orphan"),
+        )
+        (OBS / "child.pid").write_text(str(child.pid), encoding="utf-8")
+        raise SystemExit(0)
 elif "-C" in args and "rev-parse" in args:
     print({head!r})
 else:
@@ -451,13 +460,73 @@ async def test_oversized_artifact_is_rejected(settings: Settings, tmp_path: Path
     assert result.error_code == "INVALID_ARTIFACT"
 
 
+async def test_direct_child_exit_kills_same_group_descendant(
+    settings: Settings, tmp_path: Path
+) -> None:
+    git_bin, vibe_bin, obs = write_scripts(tmp_path, git_mode="orphan")
+    executor = SubprocessScanExecutor(
+        settings,
+        str(vibe_bin),
+        git_bin=str(git_bin),
+        deadline_seconds=0.5,
+    )
+    try:
+        started = time.monotonic()
+        result = await asyncio.wait_for(
+            executor.execute_scan(make_request(), _noop_progress),
+            timeout=1.0,
+        )
+        elapsed = time.monotonic() - started
+
+        assert result.status == ScanJobStatus.COMPLETE
+        assert elapsed < 1.0
+        child_pid = int((obs / "child.pid").read_text(encoding="utf-8"))
+        await _assert_process_gone(child_pid)
+    finally:
+        _kill_pid_file(obs / "child.pid")
+
+
+async def test_setsid_descendant_cannot_bypass_deadline(settings: Settings, tmp_path: Path) -> None:
+    git_bin, vibe_bin, obs = write_scripts(tmp_path, git_mode="escaped_orphan")
+    executor = SubprocessScanExecutor(
+        settings,
+        str(vibe_bin),
+        git_bin=str(git_bin),
+        deadline_seconds=0.2,
+    )
+    try:
+        started = time.monotonic()
+        result = await asyncio.wait_for(
+            executor.execute_scan(make_request(), _noop_progress),
+            timeout=1.0,
+        )
+        elapsed = time.monotonic() - started
+
+        assert result.status == ScanJobStatus.FAILED
+        assert result.error_code == "CLONE_TIMEOUT"
+        assert elapsed < 1.0
+    finally:
+        _kill_pid_file(obs / "child.pid")
+
+
 async def _noop_progress(_stage: ScanStage, _data: dict[str, object]) -> None:
     return None
 
 
-async def _assert_process_gone(pid: int) -> None:
-    import asyncio
+def _kill_pid_file(path: Path) -> None:
+    if not path.exists():
+        return
+    try:
+        pid = int(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return
+    try:
+        os.kill(pid, 9)
+    except ProcessLookupError:
+        pass
 
+
+async def _assert_process_gone(pid: int) -> None:
     for _ in range(20):
         try:
             os.kill(pid, 0)
