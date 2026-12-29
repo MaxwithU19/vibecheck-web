@@ -137,6 +137,9 @@ elif mode == "oversize" and command == "scan":
     out_path.write_bytes(b"x" * 4096)
 elif not (mode == "missing" and command == "brief"):
     out_path.write_text("<html>" + command + "</html>", encoding="utf-8")
+if mode == "scan-exit-1" and command == "scan":
+    if "--fail-on" not in args or args[args.index("--fail-on") + 1] != "none":
+        raise SystemExit(1)
 """
 
 
@@ -243,6 +246,8 @@ async def test_successful_execution_uses_exact_argv_and_allowlisted_env(
         "scan",
         str(root / "repo"),
         "--offline",
+        "--fail-on",
+        "none",
         "--lens",
         "all",
         "--json",
@@ -575,3 +580,14 @@ def test_summary_from_real_scan_and_map_shapes() -> None:
     assert summary.lens_scores.architecture == 100
     assert summary.lens_scores.reliability == 70
     assert summary.incomplete is True
+
+
+async def test_scan_exit_code_one_means_findings_not_failure(
+    settings: Settings, tmp_path: Path
+) -> None:
+    git_bin, vibe_bin, _obs = write_scripts(tmp_path, vibe_mode="scan-exit-1")
+    executor = SubprocessScanExecutor(settings, str(vibe_bin), git_bin=str(git_bin))
+
+    result = await executor.execute_scan(make_request(), _noop_progress)
+
+    assert result.status == ScanJobStatus.COMPLETE

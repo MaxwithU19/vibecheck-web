@@ -424,6 +424,8 @@ class SubprocessScanExecutor:
                         out_dir,
                         req.offline,
                         [
+                            "--fail-on",
+                            "none",
                             "--lens",
                             "all",
                             "--json",
