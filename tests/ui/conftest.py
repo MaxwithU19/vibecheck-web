@@ -35,6 +35,7 @@ from app.models import (
     ScanJobStatus,
     SeverityCounts,
 )
+from app.routes.artifacts import router as artifacts_router
 from app.routes.pages import router as pages_router
 
 NOW = datetime(2026, 12, 29, 12, 0, tzinfo=UTC)
@@ -210,7 +211,7 @@ async def ui_factory(settings: Settings) -> Callable[..., Any]:
                 result_url=f"/r/{repo.owner}/{repo.name}/{repo.short_sha}",
             )
         )
-        app = create_app(active_settings)
+        app = create_app(active_settings, extra_routers=(artifacts_router,))
         app.state.artifact_store = store
         app.state.job_repository = job_repository
         app.state.github_preflight = preflight
