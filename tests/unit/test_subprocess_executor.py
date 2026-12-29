@@ -320,11 +320,13 @@ async def test_child_process_receives_required_rlimits(settings: Settings, tmp_p
     assert result.status == ScanJobStatus.COMPLETE
     limits = json.loads((obs / "rlimits.json").read_text(encoding="utf-8"))
     assert limits["RLIMIT_CPU"][0] <= 60
-    assert limits["RLIMIT_AS"][0] <= 1024 * 1024 * 1024
+    assert limits["RLIMIT_AS"][0] <= 8 * 1024 * 1024 * 1024
+    assert limits["RLIMIT_AS"][0] >= 4 * 1024 * 1024 * 1024
     assert limits["RLIMIT_FSIZE"][0] <= 256 * 1024 * 1024
     assert limits["RLIMIT_NOFILE"][0] <= 256
     assert limits["RLIMIT_CORE"] == [0, 0]
-    assert limits["RLIMIT_NPROC"][0] <= 64
+    assert limits["RLIMIT_NPROC"][0] <= 512
+    assert limits["RLIMIT_NPROC"][0] >= 256
 
 
 async def test_online_execution_omits_offline_flag_and_env(
@@ -531,3 +533,45 @@ async def _assert_process_gone(pid: int) -> None:
             return
         await asyncio.sleep(0.05)
     pytest.fail(f"child process {pid} survived process-group kill")
+
+
+def test_summary_from_real_scan_and_map_shapes() -> None:
+    from app.executor.subprocess import _summary_from_scan
+    from app.models import ReadinessVerdict
+
+    repo = RepoRef(
+        owner="octocat",
+        name="Hello-World",
+        repo_id=42,
+        default_branch="main",
+        sha=SHA,
+    )
+    scan = {
+        "readiness": {"state": "FIX BEFORE LAUNCH", "label": "FIX BEFORE LAUNCH"},
+        "summary": {
+            "total": 15,
+            "fix_now": 0,
+            "fix_soon": 0,
+            "minor": 15,
+            "incomplete": True,
+        },
+        "findings": [{} for _ in range(15)],
+    }
+    map_payload = {
+        "lens_scorecards": [
+            {"lens": "architecture", "score": 100},
+            {"lens": "boundaries", "score": 90},
+            {"lens": "ops", "score": 80},
+            {"lens": "reliability", "score": 70},
+        ]
+    }
+
+    summary = _summary_from_scan(repo, scan, map_payload)
+
+    assert summary.verdict is ReadinessVerdict.FIX_BEFORE_LAUNCH
+    assert summary.readiness_label == "FIX BEFORE LAUNCH"
+    assert summary.finding_count == 15
+    assert summary.severity_counts.minor == 15
+    assert summary.lens_scores.architecture == 100
+    assert summary.lens_scores.reliability == 70
+    assert summary.incomplete is True

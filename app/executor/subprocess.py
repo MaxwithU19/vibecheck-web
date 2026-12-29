@@ -76,13 +76,20 @@ _GIT_SAFETY_ARGS = (
     "-c",
     "http.followRedirects=false",
 )
+# V8 (Node/ESLint) and the Go runtime (Gitleaks) reserve multi-GiB virtual address
+# ranges; a 1 GiB RLIMIT_AS aborts them (std::bad_alloc / cannot allocate memory).
+# Keep the cap generous enough for all bundled scanners while still bounding runaway
+# allocations; real memory is bounded by the container/cgroup limit and wall clock.
+_RLIMIT_AS_SAFE_CEILING = 8 * 1024 * 1024 * 1024
 _RLIMIT_CAPS: tuple[tuple[int, int], ...] = (
     (resource.RLIMIT_CPU, 60),
-    (resource.RLIMIT_AS, 1024 * 1024 * 1024),
+    (resource.RLIMIT_AS, _RLIMIT_AS_SAFE_CEILING),
     (resource.RLIMIT_FSIZE, 256 * 1024 * 1024),
     (resource.RLIMIT_NOFILE, 256),
     (resource.RLIMIT_CORE, 0),
-    (resource.RLIMIT_NPROC, 64),
+    # Go runtimes (Gitleaks) and Node worker threads need headroom; 64 caused
+    # "fatal error: newosproc" inside the multi-process worker container.
+    (resource.RLIMIT_NPROC, 512),
 )
 
 
@@ -198,18 +205,40 @@ def _safe_int(value: object, default: int = 0, maximum: int | None = None) -> in
     return min(value, maximum) if maximum is not None else value
 
 
-def _summary_from_scan(repo: RepoRef, scan: dict[str, Any]) -> RepoSummary:
-    verdict_value = scan.get("verdict")
-    if verdict_value is None and isinstance(scan.get("readiness"), dict):
-        verdict_value = scan["readiness"].get("verdict")
-    verdict = {
-        "ready": ReadinessVerdict.READY,
-        "fix_before_launch": ReadinessVerdict.FIX_BEFORE_LAUNCH,
-        "fix before launch": ReadinessVerdict.FIX_BEFORE_LAUNCH,
-        "do_not_deploy": ReadinessVerdict.DO_NOT_DEPLOY,
-        "do not deploy": ReadinessVerdict.DO_NOT_DEPLOY,
-        "unknown": ReadinessVerdict.UNKNOWN,
-    }.get(str(verdict_value).lower(), ReadinessVerdict.UNKNOWN)
+def _verdict_from_scan(scan: dict[str, Any]) -> ReadinessVerdict:
+    readiness = scan.get("readiness")
+    raw = ""
+    if isinstance(readiness, dict):
+        raw = str(readiness.get("state") or readiness.get("label") or "")
+    if not raw:
+        raw = str(scan.get("verdict") or "")
+    text = raw.strip().lower()
+    if text.startswith("ready"):
+        return ReadinessVerdict.READY
+    if text.startswith("fix before launch"):
+        return ReadinessVerdict.FIX_BEFORE_LAUNCH
+    if text.startswith("do not deploy"):
+        return ReadinessVerdict.DO_NOT_DEPLOY
+    return ReadinessVerdict.UNKNOWN
+
+
+def _lens_scores_from_map(map_payload: dict[str, Any] | None) -> dict[str, Any]:
+    cards = (map_payload or {}).get("lens_scorecards")
+    if not isinstance(cards, list):
+        return {}
+    scores: dict[str, Any] = {}
+    for card in cards:
+        if isinstance(card, dict) and isinstance(card.get("lens"), str):
+            scores[card["lens"]] = card.get("score")
+    return scores
+
+
+def _summary_from_scan(
+    repo: RepoRef,
+    scan: dict[str, Any],
+    map_payload: dict[str, Any] | None = None,
+) -> RepoSummary:
+    verdict = _verdict_from_scan(scan)
     labels = {
         ReadinessVerdict.READY: "READY TO SHIP",
         ReadinessVerdict.FIX_BEFORE_LAUNCH: "FIX BEFORE LAUNCH",
@@ -219,16 +248,23 @@ def _summary_from_scan(repo: RepoRef, scan: dict[str, Any]) -> RepoSummary:
 
     findings = scan.get("findings")
     findings_list = findings if isinstance(findings, list) else []
+    summary_data = scan.get("summary")
+    summary_data = summary_data if isinstance(summary_data, dict) else {}
     severity_data = scan.get("severity_counts")
-    severity_data = severity_data if isinstance(severity_data, dict) else {}
-    scores = scan.get("lens_scores")
-    scores = scores if isinstance(scores, dict) else {}
+    if not isinstance(severity_data, dict) or not severity_data:
+        severity_data = summary_data
+    scores = _lens_scores_from_map(map_payload)
+    if not scores:
+        raw_scores = scan.get("lens_scores")
+        scores = raw_scores if isinstance(raw_scores, dict) else {}
     warnings = scan.get("warnings")
     warning_list = (
         [str(item)[:500] for item in warnings[:100] if item is not None]
         if isinstance(warnings, list)
         else []
     )
+    total = summary_data.get("total")
+    incomplete = bool(summary_data.get("incomplete", scan.get("incomplete", False)))
 
     return RepoSummary(
         owner=repo.owner,
@@ -239,7 +275,10 @@ def _summary_from_scan(repo: RepoRef, scan: dict[str, Any]) -> RepoSummary:
         generated_at=datetime.now(UTC),
         verdict=verdict,
         readiness_label=labels[verdict],
-        finding_count=_safe_int(scan.get("finding_count"), len(findings_list)),
+        finding_count=_safe_int(
+            total if total is not None else scan.get("finding_count"),
+            len(findings_list),
+        ),
         severity_counts=SeverityCounts(
             fix_now=_safe_int(severity_data.get("fix_now")),
             fix_soon=_safe_int(severity_data.get("fix_soon")),
@@ -252,7 +291,7 @@ def _summary_from_scan(repo: RepoRef, scan: dict[str, Any]) -> RepoSummary:
             ops=_safe_int(scores.get("ops"), 0, 100),
         ),
         artifact_kinds=list(ArtifactKind),
-        incomplete=False,
+        incomplete=incomplete,
         warnings=warning_list,
     )
 
@@ -441,11 +480,17 @@ class SubprocessScanExecutor:
                 ),
             )
 
-            for stage, argv in commands:
+            async def _run_stage(
+                stage: ScanStage,
+                argv: list[str],
+                *,
+                emit_progress: bool,
+            ) -> None:
                 remaining = deadline_at - loop.time()
                 if remaining <= 0:
                     raise ScanExecutionError("SCAN_TIMEOUT", _FAILURE_MESSAGES["SCAN_TIMEOUT"])
-                await progress_cb(stage, {"artifact": stage.value})
+                if emit_progress:
+                    await progress_cb(stage, {"artifact": stage.value})
                 command = await self._run_command(
                     argv,
                     env,
@@ -462,6 +507,19 @@ class SubprocessScanExecutor:
                 if command.returncode != 0:
                     raise ScanExecutionError("SCAN_FAILED", _FAILURE_MESSAGES["SCAN_FAILED"])
 
+            # The scan pass feeds the report; map and brief re-read the repository and
+            # are independent of each other, so run them concurrently to stay inside the
+            # 60-second wall-clock budget on larger repositories.
+            scan_stage, scan_argv = commands[0]
+            await _run_stage(scan_stage, scan_argv, emit_progress=True)
+            follow_up = commands[1:]
+            for stage, _argv in follow_up:
+                await progress_cb(stage, {"artifact": stage.value})
+            if follow_up:
+                await asyncio.gather(
+                    *(_run_stage(stage, argv, emit_progress=False) for stage, argv in follow_up)
+                )
+
             if out_dir.is_symlink() or not out_dir.is_dir():
                 raise ScanExecutionError("INVALID_ARTIFACT", _FAILURE_MESSAGES["INVALID_ARTIFACT"])
             artifacts = {
@@ -470,9 +528,9 @@ class SubprocessScanExecutor:
             }
             self._guard_output_secrets(artifacts)
             scan_payload = _schema_payload(artifacts[ArtifactKind.SCAN_JSON], "2.0")
-            _schema_payload(artifacts[ArtifactKind.MAP_JSON], "2.1")
+            map_payload = _schema_payload(artifacts[ArtifactKind.MAP_JSON], "2.1")
             _schema_payload(artifacts[ArtifactKind.BRIEF_JSON], "2.2")
-            summary = _summary_from_scan(req.repo, scan_payload)
+            summary = _summary_from_scan(req.repo, scan_payload, map_payload)
             await progress_cb(ScanStage.SAVING, {})
             return artifacts, summary
         finally:

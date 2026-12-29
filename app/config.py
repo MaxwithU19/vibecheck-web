@@ -227,10 +227,15 @@ class Settings(BaseSettings):
                 password = urlsplit(url).password
             except ValueError:
                 password = None
-            if password:
+            if password and _is_distinctive_secret(password):
                 values.append(password)
         seen: set[str] = set()
         return tuple(value for value in values if value and not (value in seen or seen.add(value)))
+
+
+def _is_distinctive_secret(value: str) -> bool:
+    """True when a password looks secret-worthy rather than a short word-like default."""
+    return len(value) >= 12 or not value.isalnum()
 
 
 def get_settings() -> Settings:
