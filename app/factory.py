@@ -56,7 +56,7 @@ def create_app(
                     "message": error.message,
                 }
             },
-            headers=error.headers,
+            headers={"Cache-Control": "no-store", **error.headers},
         )
 
     @app.exception_handler(Exception)

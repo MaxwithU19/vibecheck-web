@@ -108,8 +108,9 @@ def _client_ip(request: Request, trusted_proxy_hops: int) -> str:
     if any(item is None for item in parsed):
         return peer
     addresses = [item for item in parsed if item is not None]
-    index = max(0, len(addresses) - trusted_proxy_hops - 1)
-    return addresses[index]
+    if len(addresses) < trusted_proxy_hops:
+        return peer
+    return addresses[-trusted_proxy_hops]
 
 
 def _ip_hash(request: Request) -> str:

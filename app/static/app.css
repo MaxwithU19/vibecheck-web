@@ -840,6 +840,10 @@ button {
   margin-bottom: 0;
 }
 
+.warning-list li {
+  overflow-wrap: anywhere;
+}
+
 .tab-list {
   display: flex;
   gap: 0.35rem;
