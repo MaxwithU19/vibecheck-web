@@ -43,11 +43,11 @@ services:
       - key: GITHUB_TOKEN
         sync: false
       - key: PRIMARY_ORIGIN
-        value: ""
+        value: https://vibecheck-web-p2ll.onrender.com
       - key: ARTIFACT_ORIGIN
         value: ""
       - key: MCP_ALLOWED_ORIGINS
-        value: ""
+        value: https://vibecheck-web-p2ll.onrender.com
       - key: VIBECHECK_OFFLINE_DEFAULT
         value: "true"
       - key: RATE_FRESH_SCANS_PER_HOUR
