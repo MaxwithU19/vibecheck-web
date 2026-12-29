@@ -40,9 +40,26 @@ async def run_cleanup(
             finished_at=now,
         )
     )
+    queued_cutoff = now - timedelta(minutes=10)
+    queued_result = await session.execute(
+        update(ScanJobRow)
+        .where(
+            ScanJobRow.status == "queued",
+            ScanJobRow.created_at < queued_cutoff,
+        )
+        .values(
+            status="failed",
+            error_code="WORKER_LOST",
+            error_message="Queued scan was never picked up by a worker.",
+            finished_at=now,
+        )
+    )
     await session.commit()
     purge = await store.purge_expired(now)
-    return CleanupResult(reaped_jobs=max(0, result.rowcount or 0), purge=purge)
+    return CleanupResult(
+        reaped_jobs=max(0, (result.rowcount or 0) + (queued_result.rowcount or 0)),
+        purge=purge,
+    )
 
 
 async def _main() -> None:

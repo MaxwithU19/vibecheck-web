@@ -44,16 +44,21 @@ async def test_cleanup_reaps_stale_running_jobs_then_purges_expired() -> None:
     result = await run_cleanup(session, store, NOW)
 
     assert result == CleanupResult(
-        reaped_jobs=2,
+        reaped_jobs=4,
         purge=PurgeResult(jobs_deleted=3, artifacts_deleted=4, latest_deleted=1),
     )
     assert session.committed is True
     assert store.purged_at == NOW
-    assert len(session.statements) == 1
-    statement = session.statements[0]
-    assert isinstance(statement, Update)
-    assert statement.table.name == ScanJobRow.__tablename__
-    values = statement.compile().params
+    assert len(session.statements) == 2
+    running_statement = session.statements[0]
+    assert isinstance(running_statement, Update)
+    assert running_statement.table.name == ScanJobRow.__tablename__
+    values = running_statement.compile().params
     assert "WORKER_LOST" in values.values()
     assert "failed" in values.values()
     assert values["heartbeat_at_1"] == datetime(2026, 12, 29, 11, 55, tzinfo=UTC)
+    queued_statement = session.statements[1]
+    assert isinstance(queued_statement, Update)
+    queued_values = queued_statement.compile().params
+    assert "WORKER_LOST" in queued_values.values()
+    assert queued_values["created_at_1"] == datetime(2026, 12, 29, 11, 50, tzinfo=UTC)
