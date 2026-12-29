@@ -61,18 +61,18 @@ def test_render_defines_web_worker_and_cron_services() -> None:
 
     assert web["type"] == "web"
     assert web["runtime"] == "docker"
-    assert web["dockerCommand"] == "web"
+    assert web["dockerCommand"] == "/usr/local/bin/vibecheck-entrypoint web"
     assert web["healthCheckPath"] == "/healthz"
     assert "alembic upgrade head" in web["preDeployCommand"]
 
     assert worker["type"] == "worker"
     assert worker["runtime"] == "docker"
-    assert worker["dockerCommand"] == "worker"
+    assert worker["dockerCommand"] == "/usr/local/bin/vibecheck-entrypoint worker"
 
     assert cron["type"] == "cron"
     assert cron["runtime"] == "docker"
     assert cron["schedule"] == "0 * * * *"
-    assert cron["dockerCommand"] == "cleanup"
+    assert cron["dockerCommand"] == "/usr/local/bin/vibecheck-entrypoint cleanup"
 
 
 @pytest.mark.parametrize("name", ["vibecheck-web", "vibecheck-worker"])

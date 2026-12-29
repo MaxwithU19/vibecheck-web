@@ -24,7 +24,7 @@ services:
     region: oregon
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    dockerCommand: web
+    dockerCommand: /usr/local/bin/vibecheck-entrypoint web
     healthCheckPath: /healthz
     preDeployCommand: alembic upgrade head
     autoDeployTrigger: commit
@@ -68,7 +68,7 @@ services:
     region: oregon
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    dockerCommand: worker
+    dockerCommand: /usr/local/bin/vibecheck-entrypoint worker
     autoDeployTrigger: commit
     envVars:
       - key: APP_ENV
@@ -107,7 +107,7 @@ services:
     schedule: "0 * * * *"
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    dockerCommand: cleanup
+    dockerCommand: /usr/local/bin/vibecheck-entrypoint cleanup
     autoDeployTrigger: commit
     envVars:
       - key: APP_ENV

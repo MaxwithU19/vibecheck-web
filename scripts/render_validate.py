@@ -172,8 +172,8 @@ def validate_semantics(document: dict[str, Any]) -> list[str]:
     else:
         if cron.get("schedule") != "0 * * * *":
             errors.append("vibecheck-cleanup must use schedule 0 * * * *")
-        if cron.get("dockerCommand") != "cleanup":
-            errors.append("vibecheck-cleanup must run dockerCommand: cleanup")
+        if cron.get("dockerCommand") != "/usr/local/bin/vibecheck-entrypoint cleanup":
+            errors.append("vibecheck-cleanup must run the entrypoint cleanup command")
 
     extra_keyvalue = [
         service.get("name")
