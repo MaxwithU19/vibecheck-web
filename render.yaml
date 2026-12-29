@@ -43,11 +43,11 @@ services:
       - key: GITHUB_TOKEN
         sync: false
       - key: PRIMARY_ORIGIN
-        value: https://vibecheck-web.onrender.com
+        value: ""
       - key: ARTIFACT_ORIGIN
         value: ""
       - key: MCP_ALLOWED_ORIGINS
-        value: https://vibecheck-web.onrender.com
+        value: ""
       - key: VIBECHECK_OFFLINE_DEFAULT
         value: "true"
       - key: RATE_FRESH_SCANS_PER_HOUR
@@ -79,17 +79,17 @@ services:
         fromDatabase:
           name: vibecheck-db
           property: connectionString
+      - key: PRIMARY_ORIGIN
+        value: https://vibecheck-web.onrender.com
+      - key: MCP_ALLOWED_ORIGINS
+        value: https://vibecheck-web.onrender.com
       - key: REDIS_URL
         fromService:
           type: keyvalue
           name: vibecheck-kv
           property: connectionString
-      - key: PRIMARY_ORIGIN
-        value: https://vibecheck-web.onrender.com
       - key: ARTIFACT_ORIGIN
         value: ""
-      - key: MCP_ALLOWED_ORIGINS
-        value: https://vibecheck-web.onrender.com
       - key: VIBECHECK_OFFLINE_DEFAULT
         value: "true"
       - key: ARTIFACT_TTL_HOURS
@@ -125,12 +125,8 @@ services:
           type: keyvalue
           name: vibecheck-kv
           property: connectionString
-      - key: PRIMARY_ORIGIN
-        value: https://vibecheck-web.onrender.com
       - key: ARTIFACT_ORIGIN
         value: ""
-      - key: MCP_ALLOWED_ORIGINS
-        value: https://vibecheck-web.onrender.com
       - key: ARTIFACT_TTL_HOURS
         value: "24"
       - key: SCAN_DEADLINE_SECONDS
