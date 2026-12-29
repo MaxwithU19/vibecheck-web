@@ -1,0 +1,101 @@
+name: vibecheck-web
+
+x-app-build: &app_build
+  image: vibecheck-web:local
+  build:
+    context: .
+    target: runtime
+
+x-app-environment: &app_environment
+  APP_ENV: development
+  DATABASE_URL: postgresql+asyncpg://vibecheck:vibecheck@postgres:5432/vibecheck
+  REDIS_URL: redis://redis:6379/0
+  GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+  PRIMARY_ORIGIN: http://localhost:8000
+  ARTIFACT_ORIGIN: ""
+  MCP_ALLOWED_ORIGINS: http://localhost:8000
+  VIBECHECK_OFFLINE_DEFAULT: "true"
+  RATE_FRESH_SCANS_PER_HOUR: "5"
+  MCP_RATE_LIMIT_PER_MINUTE: "60"
+  ARTIFACT_TTL_HOURS: "24"
+  LOG_LEVEL: INFO
+  TRUSTED_PROXY_HOPS: "0"
+  IP_HASH_SECRET: local-dev-ip-hash-secret
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: vibecheck
+      POSTGRES_USER: vibecheck
+      POSTGRES_PASSWORD: vibecheck
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vibecheck -d vibecheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    <<: *app_build
+    command: ["migrate"]
+    environment: *app_environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    <<: *app_build
+    command: ["web"]
+    environment: *app_environment
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    stop_grace_period: 30s
+
+  worker:
+    <<: *app_build
+    command: ["worker"]
+    environment:
+      <<: *app_environment
+      WORKER_CONCURRENCY: "2"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 30s
+
+volumes:
+  postgres_data:
