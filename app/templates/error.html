@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="error-page" data-error-code="{{ error.code }}" aria-labelledby="error-title">
+  <p class="eyebrow">Request could not be completed</p>
+  <h1 id="error-title">{{ error.code.replace("_", " ").title() }}</h1>
+  <p class="hero-lede">{{ error.message }}</p>
+  <p class="error-code-label">Error code: <code>{{ error.code }}</code></p>
+  <a class="button button-primary" href="/">Scan a public repository</a>
+</section>
+{% endblock %}

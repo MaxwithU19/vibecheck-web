@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Deterministic readiness scans for public GitHub repositories.">
+  <title>{{ title }}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/theme.js"></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/" aria-label="VibeCheck Web home">
+        <span class="brand-mark" aria-hidden="true">V</span>
+        <span>VibeCheck Web</span>
+      </a>
+      <nav class="header-nav" aria-label="Primary">
+        <a href="/">Scan a repository</a>
+        <button class="theme-toggle" type="button" data-theme-toggle aria-pressed="false">
+          <span class="theme-toggle-dot" aria-hidden="true"></span>
+          <span data-theme-label>Theme</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="page-shell">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <p>Public GitHub repositories only. Deterministic scans. Sandboxed artifacts.</p>
+      <p>vibecheck-web v1.0</p>
+    </div>
+  </footer>
+
+  {% block scripts %}{% endblock %}
+</body>
+</html>

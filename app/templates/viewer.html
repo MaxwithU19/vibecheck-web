@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+
+{% block content %}
+<article
+  class="viewer"
+  data-viewer
+  data-artifact-origin="{{ artifact_origin }}"
+  aria-labelledby="viewer-title"
+>
+  <header class="viewer-header">
+    <div class="viewer-heading">
+      <p class="eyebrow">Shareable scan snapshot</p>
+      <h1 id="viewer-title">{{ summary.owner }}/{{ summary.repo }}@{{ summary.short_sha }}</h1>
+      <div class="viewer-links">
+        <a href="{{ repo_url }}" rel="noreferrer">Repository on GitHub</a>
+        <span aria-hidden="true">·</span>
+        <a href="{{ commit_url }}" rel="noreferrer">Pinned commit {{ summary.short_sha }}</a>
+      </div>
+    </div>
+
+    <div class="viewer-summary">
+      <span
+        class="readiness-pill readiness-{{ summary.verdict.value }}"
+        data-verdict="{{ summary.verdict.value }}"
+      >{{ summary.readiness_label }}</span>
+      <span class="finding-total">{{ summary.finding_count }} findings</span>
+      {% for label, count in severity_items %}
+      <span class="severity-count"><strong>{{ count }}</strong> {{ label }}</span>
+      {% endfor %}
+      <time datetime="{{ summary.generated_at.isoformat() }}">
+        {{ summary.generated_at|utc_timestamp }}
+      </time>
+    </div>
+  </header>
+
+  <section class="lens-strip" aria-label="Lens scores">
+    {% for label, score in lens_badges %}
+    <div class="lens-badge">
+      <span>{{ label }}</span>
+      <strong>{{ score }}</strong>
+    </div>
+    {% endfor %}
+  </section>
+
+  <section class="action-bar" aria-label="Result actions">
+    <button
+      class="button button-primary"
+      type="button"
+      data-copy-action="share"
+      data-copy-value="{{ share_url }}"
+    >Copy share link</button>
+    <button
+      class="button"
+      type="button"
+      data-copy-action="prompt"
+      data-copy-resource="{{ prompt_url }}"
+    >Copy prompt bundle</button>
+    <a class="button" href="{{ mmd_url }}" download="{{ summary.owner }}-{{ summary.repo }}.mmd">
+      Download .mmd
+    </a>
+    <button
+      class="button"
+      type="button"
+      data-copy-action="badge"
+      data-copy-value="{{ badge_markdown }}"
+    >Copy badge markdown</button>
+    <a class="button button-quiet" href="{{ rescan_url }}">Re-scan</a>
+    <p class="copy-status" data-copy-status role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="copy-fallback" data-copy-fallback hidden aria-labelledby="copy-fallback-title">
+    <div class="copy-fallback-header">
+      <div>
+        <h2 id="copy-fallback-title">Clipboard unavailable</h2>
+        <p>Select the text below and copy it manually.</p>
+      </div>
+      <button class="button button-quiet" type="button" data-copy-fallback-close>Close</button>
+    </div>
+    <label for="copy-fallback-text">Text to copy</label>
+    <textarea id="copy-fallback-text" rows="5" readonly></textarea>
+  </section>
+
+  {% if summary.warnings %}
+  <section class="warning-list" aria-labelledby="warnings-title">
+    <h2 id="warnings-title">Scan notes</h2>
+    <ul>
+      {% for warning in summary.warnings %}
+      <li>{{ warning }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <section class="artifact-viewer" aria-labelledby="artifact-tabs-title">
+    <h2 id="artifact-tabs-title" class="visually-hidden">Scan artifacts</h2>
+    <div class="tab-list" role="tablist" aria-label="Scan artifacts">
+      {% for tab in tabs %}
+      <button
+        id="tab-{{ tab.id }}"
+        class="tab-button"
+        type="button"
+        role="tab"
+        aria-selected="{{ 'true' if loop.first else 'false' }}"
+        aria-controls="panel-{{ tab.id }}"
+        tabindex="{{ '0' if loop.first else '-1' }}"
+        data-tab="{{ tab.id }}"
+      >{{ tab.label }}</button>
+      {% endfor %}
+    </div>
+
+    {% for tab in tabs %}
+    <section
+      id="panel-{{ tab.id }}"
+      class="tab-panel"
+      role="tabpanel"
+      aria-labelledby="tab-{{ tab.id }}"
+      data-panel="{{ tab.id }}"
+      {% if not loop.first %}hidden{% endif %}
+    >
+      <iframe
+        data-artifact-kind="{{ tab.kind }}"
+        data-artifact-src="{{ tab.src }}"
+        title="{{ tab.title }}"
+        sandbox="allow-scripts"
+        referrerpolicy="no-referrer"
+        loading="lazy"
+      ></iframe>
+    </section>
+    {% endfor %}
+  </section>
+
+  <noscript>
+    <p class="error-callout">JavaScript is required to load the three sandboxed artifact tabs.</p>
+  </noscript>
+</article>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/viewer.js" defer></script>
+{% endblock %}

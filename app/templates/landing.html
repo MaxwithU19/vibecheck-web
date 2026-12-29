@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero-copy">
+    <p class="eyebrow">Public repository readiness</p>
+    <h1 id="hero-title">See what a codebase is really ready for.</h1>
+    <p class="hero-lede">
+      Run a deterministic security, architecture, and launch-readiness scan on a public
+      GitHub repository. Share one stable link with three sandboxed views.
+    </p>
+
+    <form class="scan-form" action="/api/scans" method="post" data-scan-form novalidate>
+      <label for="repo-url">Public GitHub repository URL</label>
+      <div class="scan-field-row">
+        <input
+          id="repo-url"
+          name="url"
+          type="url"
+          inputmode="url"
+          autocomplete="url"
+          spellcheck="false"
+          required
+          placeholder="https://github.com/owner/repository"
+          aria-describedby="repo-url-help repo-url-error"
+        >
+        <button class="button button-primary" type="submit">Run the vibe check</button>
+      </div>
+      <p id="repo-url-help" class="field-help">
+        Canonical GitHub URLs only. Private repositories are rejected before cloning.
+      </p>
+      <p id="repo-url-error" class="field-error" role="alert" hidden></p>
+    </form>
+  </div>
+
+  <aside class="hero-panel" aria-label="What the scan checks">
+    <p class="panel-kicker">One commit, three views</p>
+    <ol class="view-list">
+      <li>
+        <span class="view-number">01</span>
+        <span><strong>Report</strong> — prioritized findings and evidence.</span>
+      </li>
+      <li>
+        <span class="view-number">02</span>
+        <span><strong>Map</strong> — architecture and trust boundaries.</span>
+      </li>
+      <li>
+        <span class="view-number">03</span>
+        <span><strong>Brief</strong> — launch questions and next actions.</span>
+      </li>
+    </ol>
+  </aside>
+</section>
+
+<section class="trust-strip" data-trust-strip aria-label="Trust and privacy">
+  {% for point in trust_points %}
+  <p><span class="trust-check" aria-hidden="true">✓</span>{{ point }}</p>
+  {% endfor %}
+</section>
+
+<section class="section-block" aria-labelledby="demo-title">
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">Try the flow</p>
+      <h2 id="demo-title">Start with a public repository</h2>
+    </div>
+    <p>These fixed examples exercise the same preflight, scan, and viewer path.</p>
+  </div>
+
+  <div class="demo-grid">
+    {% for owner, repo, description in demo_repos %}
+    <a class="demo-card" href="/{{ owner }}/{{ repo }}" data-demo-repo="{{ owner }}/{{ repo }}">
+      <span class="demo-repo">{{ owner }}/{{ repo }}</span>
+      <span class="demo-description">{{ description }}</span>
+      <span class="demo-arrow" aria-hidden="true">Open repository →</span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="section-block how-it-works" aria-labelledby="how-title">
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">How it works</p>
+      <h2 id="how-title">A safe path from URL to shareable result</h2>
+    </div>
+  </div>
+  <div class="step-grid">
+    <article class="step-card">
+      <span class="step-index">1</span>
+      <h3>Verify</h3>
+      <p>GitHub preflight confirms the repository is public, non-empty, and within limits.</p>
+    </article>
+    <article class="step-card">
+      <span class="step-index">2</span>
+      <h3>Scan</h3>
+      <p>An isolated worker clones one pinned commit and produces nine bounded artifacts.</p>
+    </article>
+    <article class="step-card">
+      <span class="step-index">3</span>
+      <h3>Share</h3>
+      <p>The result link opens interactive report, map, and brief tabs in opaque sandboxes.</p>
+    </article>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/landing.js" defer></script>
+{% endblock %}
