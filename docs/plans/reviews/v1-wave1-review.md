@@ -82,4 +82,30 @@ The lexical SSRF gate, fixed API/GitHub origins, redirect rejection, git safety 
 - Important: 4
 - Total: 4
 
-WAVE 1 MERGE READY: no
+## Round 2 re-review
+
+**Scope:** `95ff008`, `86064ea`, `ca533b0`, `48204d6`
+**Review date:** 2026-12-29
+
+Live verification:
+
+- `python3 -m pytest tests -q` — **202 passed, 5 skipped in 8.29s**
+- `python3 -m ruff check .` — **All checks passed**
+- The five skipped tests are the new PostgreSQL-backed tests, gated on `TEST_DATABASE_URL` as expected in an environment without a disposable PostgreSQL URL.
+
+### Resolution status
+
+- **W1-01 — RESOLVED.** `app/executor/subprocess.py` now kills the process group on every completion and cancellation path, closes process transports, and bounds stdout/stderr draining by the shared deadline. Regression tests cover both same-group descendants and a `setsid()` descendant that keeps the pipes open.
+- **W1-02 — RESOLVED.** `ScanIntake.prepare()` now marks the inserted job failed for both publication and enqueue errors, releases the coalescing lock, and returns a fixed 503 error. Regression tests verify that the active row is cleared and a retry can queue a new job.
+- **W1-03 — RESOLVED.** `compress_artifact()` now rejects compressed bodies larger than `MAX_ARTIFACT_BYTES`, matching the PostgreSQL `gzip_size` check constraint. Boundary tests cover uncompressed input at the default maximum and a small configured limit.
+- **W1-04 — RESOLVED.** `tests/unit/test_postgres_store.py` adds PostgreSQL-backed coverage for Alembic upgrade/downgrade, the active-SHA unique index, repository conflict handling, artifact round-trip, latest-summary upsert, cascade deletion, expiry/purge, and worker-lost cleanup. The tests are environment-gated and did not execute in this environment.
+
+### Round 2 findings
+
+- Critical: 0
+- Important: 0
+- New issues found: none
+
+All four Round 1 findings are genuinely addressed, with no new regression identified in the fix diff.
+
+FINAL WAVE 1 MERGE READY: yes
