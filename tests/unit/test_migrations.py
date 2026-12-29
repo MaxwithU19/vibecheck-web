@@ -8,9 +8,9 @@ from sqlalchemy.dialects.postgresql import JSONB
 from app.db import Base
 
 
-def _load_migration() -> object:
-    path = Path("app/migrations/versions/0001_initial.py")
-    spec = importlib.util.spec_from_file_location("migration_0001", path)
+def _load_migration(filename: str = "0001_initial.py") -> object:
+    path = Path("app/migrations/versions") / filename
+    spec = importlib.util.spec_from_file_location(f"migration_{path.stem}", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -56,6 +56,16 @@ def test_sqlalchemy_metadata_matches_migration_contract() -> None:
     assert artifact_fk.ondelete == "CASCADE"
     assert latest_fk.ondelete == "CASCADE"
     assert isinstance(latest.c.summary.type, JSONB)
+
+
+def test_scan_job_summary_migration_is_reversible() -> None:
+    module = _load_migration("0002_scan_job_summary.py")
+    upgrade = "\n".join(module.UPGRADE_STATEMENTS).lower()
+    downgrade = "\n".join(module.DOWNGRADE_STATEMENTS).lower()
+
+    assert module.down_revision == "0001_initial"
+    assert "alter table scan_jobs add column summary jsonb" in upgrade
+    assert "alter table scan_jobs drop column summary" in downgrade
 
 
 def test_initial_migration_downgrade_drops_all_tables() -> None:

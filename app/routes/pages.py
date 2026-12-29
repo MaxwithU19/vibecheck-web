@@ -254,8 +254,8 @@ async def viewer(
                 400,
             )
         store = _get_artifact_store(request)
-        summary = await store.get_latest_summary(parsed.owner, parsed.name)
-        if summary is None or summary.short_sha != short_sha:
+        summary = await store.get_summary(parsed.owner, parsed.name, short_sha)
+        if summary is None:
             raise AppError("SCAN_NOT_FOUND", "No completed scan was found for this commit.", 404)
         return _render_viewer(request, summary)
     except AppError as error:

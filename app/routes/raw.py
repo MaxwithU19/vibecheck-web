@@ -46,6 +46,14 @@ async def _latest(request: Request, owner: str, repo: str) -> RepoSummary:
     return summary
 
 
+async def _summary(request: Request, owner: str, repo: str, short_sha: str) -> RepoSummary:
+    store = _store(request)
+    summary = await store.get_summary(owner, repo, short_sha)
+    if summary is None:
+        raise AppError("SCAN_NOT_FOUND", "No completed scan exists for this commit.", 404)
+    return summary
+
+
 async def _artifact(
     request: Request,
     *,
@@ -66,9 +74,7 @@ async def summary_json(owner: str, repo: str, short_sha: str, request: Request) 
     if _SHA_PATTERN.fullmatch(short_sha) is None:
         raise AppError("INVALID_SHA", "Short SHA must be seven lowercase hex characters.", 400)
 
-    summary = await _latest(request, owner, repo)
-    if summary.short_sha != short_sha:
-        raise AppError("SCAN_NOT_FOUND", "No completed scan exists for this commit.", 404)
+    summary = await _summary(request, owner, repo, short_sha)
 
     body = summary.model_dump_json().encode("utf-8")
     etag = _etag(body)

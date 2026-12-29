@@ -82,8 +82,8 @@ async def _load_artifact(
     kind: ArtifactKind,
 ) -> Any:
     store = _get_artifact_store(request)
-    summary = await store.get_latest_summary(owner, repo)
-    if summary is None or summary.short_sha != short_sha:
+    summary = await store.get_summary(owner, repo, short_sha)
+    if summary is None:
         raise AppError("ARTIFACT_NOT_FOUND", "Artifact was not found.", 404)
     payload = await store.get_artifact(owner, repo, summary.sha, kind)
     if payload is None:

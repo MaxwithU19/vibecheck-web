@@ -259,6 +259,11 @@ async def test_artifact_round_trip_latest_upsert_and_cascade(
     assert latest is not None
     assert latest.sha == newer.repo.sha
 
+    older_summary = await store.get_summary(older.repo.owner, older.repo.name, older.repo.short_sha)
+    assert older_summary is not None
+    assert older_summary.sha == older.repo.sha
+    assert (await store.get_summary(newer.repo.owner, newer.repo.name, "f" * 7)) is None
+
     async with sessions() as session:
         await session.execute(delete(ScanJobRow).where(ScanJobRow.job_id == newer.job_id))
         await session.commit()
@@ -301,6 +306,10 @@ async def test_expiry_and_purge_counts(
         )
     ) is None
     assert await store.get_latest_summary(expired.repo.owner, expired.repo.name) is None
+    assert (
+        await store.get_summary(expired.repo.owner, expired.repo.name, expired.repo.short_sha)
+        is None
+    )
     assert (
         await store.get_completed_job(expired.repo.owner, expired.repo.name, expired.repo.sha)
         is None

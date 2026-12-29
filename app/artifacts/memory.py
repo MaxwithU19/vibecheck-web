@@ -85,6 +85,18 @@ class MemoryArtifactStore:
         summary = self._summaries.get(job.job_id)
         return summary.model_copy(deep=True) if summary is not None else None
 
+    async def get_summary(
+        self,
+        owner: str,
+        repo: str,
+        short_sha: str,
+    ) -> RepoSummary | None:
+        job = self._newest_job(owner, repo, short_sha=short_sha)
+        if job is None:
+            return None
+        summary = self._summaries.get(job.job_id)
+        return summary.model_copy(deep=True) if summary is not None else None
+
     async def purge_expired(self, now: datetime) -> PurgeResult:
         expired = [job for job in self._jobs.values() if job.expires_at < now]
         expired_ids = {job.job_id for job in expired}
@@ -119,6 +131,7 @@ class MemoryArtifactStore:
         repo: str,
         *,
         sha: str | None = None,
+        short_sha: str | None = None,
     ) -> ScanJob | None:
         now = self._clock()
         matches = [
@@ -127,6 +140,7 @@ class MemoryArtifactStore:
             if job.repo.owner == owner
             and job.repo.name == repo
             and (sha is None or job.repo.sha == sha)
+            and (short_sha is None or job.repo.sha.startswith(short_sha))
             and job.status == ScanJobStatus.COMPLETE
             and job.expires_at > now
         ]

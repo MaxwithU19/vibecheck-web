@@ -92,6 +92,7 @@ class ScanJobRow(Base):
     sha: Mapped[str] = mapped_column(Text, nullable=False)
     source_url: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     offline: Mapped[bool] = mapped_column(Boolean, nullable=False)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     error_code: Mapped[str | None] = mapped_column(Text)

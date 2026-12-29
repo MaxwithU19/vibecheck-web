@@ -57,6 +57,7 @@ class PostgresArtifactStore:
                     .where(ScanJobRow.job_id == job.job_id)
                     .values(
                         status=ScanJobStatus.COMPLETE.value,
+                        summary=summary,
                         finished_at=updated_at,
                         error_code=None,
                         error_message=None,
@@ -206,6 +207,36 @@ class PostgresArtifactStore:
             result = await session.execute(statement)
             row = result.scalar_one_or_none()
         if row is None:
+            return None
+        return RepoSummary.model_validate(row.summary)
+
+    async def get_summary(
+        self,
+        owner: str,
+        repo: str,
+        short_sha: str,
+    ) -> RepoSummary | None:
+        now = self._clock()
+        statement = (
+            select(ScanJobRow)
+            .where(
+                ScanJobRow.owner == owner,
+                ScanJobRow.repo == repo,
+                ScanJobRow.sha.startswith(short_sha),
+                ScanJobRow.status == ScanJobStatus.COMPLETE.value,
+                ScanJobRow.expires_at > now,
+                ScanJobRow.summary.is_not(None),
+            )
+            .order_by(
+                ScanJobRow.finished_at.desc(),
+                ScanJobRow.created_at.desc(),
+                ScanJobRow.job_id.desc(),
+            )
+            .limit(1)
+        )
+        async with self._session_factory() as session:
+            row = (await session.execute(statement)).scalar_one_or_none()
+        if row is None or row.summary is None:
             return None
         return RepoSummary.model_validate(row.summary)
 

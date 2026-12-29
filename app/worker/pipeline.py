@@ -348,7 +348,11 @@ async def _existing_terminal_result(
             code=job.error_code or "SCAN_FAILED",
             detail=job.error_message or "Scan failed.",
         )
-    summary = await store.get_latest_summary(job.repo.owner, job.repo.name)
+    summary = await store.get_summary(
+        job.repo.owner,
+        job.repo.name,
+        job.repo.short_sha,
+    )
     artifacts: dict[ArtifactKind, bytes] = {}
     for kind in ArtifactKind:
         artifact = await store.get_artifact(

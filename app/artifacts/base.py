@@ -43,4 +43,11 @@ class ArtifactStore(Protocol):
 
     async def get_latest_summary(self, owner: str, repo: str) -> RepoSummary | None: ...
 
+    async def get_summary(
+        self,
+        owner: str,
+        repo: str,
+        short_sha: str,
+    ) -> RepoSummary | None: ...
+
     async def purge_expired(self, now: datetime) -> PurgeResult: ...

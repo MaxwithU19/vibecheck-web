@@ -34,12 +34,12 @@ def make_repo() -> RepoRef:
     )
 
 
-def make_summary() -> RepoSummary:
+def make_summary(*, sha: str = "a" * 40) -> RepoSummary:
     return RepoSummary(
         owner="octocat",
         repo="Hello-World",
-        sha="a" * 40,
-        short_sha="a" * 7,
+        sha=sha,
+        short_sha=sha[:7],
         schema_versions={"scan": "2.0", "map": "2.1", "brief": "2.2"},
         generated_at=NOW,
         verdict=ReadinessVerdict.READY,
@@ -73,7 +73,12 @@ def make_job(
     )
 
 
-def make_bundle(job: ScanJob, *, overrides: dict[ArtifactKind, bytes] | None = None) -> ScanBundle:
+def make_bundle(
+    job: ScanJob,
+    *,
+    overrides: dict[ArtifactKind, bytes] | None = None,
+    summary: RepoSummary | None = None,
+) -> ScanBundle:
     artifacts = {
         ArtifactKind.REPORT_HTML: b"<html>report</html>",
         ArtifactKind.MAP_HTML: b"<html>map</html>",
@@ -91,7 +96,7 @@ def make_bundle(job: ScanJob, *, overrides: dict[ArtifactKind, bytes] | None = N
         job_id=job.job_id,
         repo=job.repo,
         artifacts=artifacts,
-        summary=make_summary(),
+        summary=summary or make_summary(sha=job.repo.sha),
     )
 
 
@@ -129,6 +134,25 @@ async def test_memory_store_returns_newest_completed_scan(settings: Settings) ->
     assert latest is not None
     assert artifact is not None
     assert artifact.job_id == new_job.job_id
+
+
+async def test_memory_store_resolves_summary_for_each_commit(settings: Settings) -> None:
+    store = MemoryArtifactStore(settings, clock=lambda: NOW)
+    for index, sha in enumerate(("a" * 40, "b" * 40)):
+        job = make_job(
+            created_at=NOW + timedelta(seconds=index),
+            repo=make_repo().model_copy(update={"sha": sha}),
+        )
+        await store.put_bundle(job, make_bundle(job))
+
+    first = await store.get_summary("octocat", "Hello-World", "aaaaaaa")
+    second = await store.get_summary("octocat", "Hello-World", "bbbbbbb")
+
+    assert first is not None
+    assert first.sha == "a" * 40
+    assert second is not None
+    assert second.sha == "b" * 40
+    assert await store.get_summary("octocat", "Hello-World", "ccccccc") is None
 
 
 async def test_memory_store_expires_reads_and_purges_ttl(settings: Settings) -> None:

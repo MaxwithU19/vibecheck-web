@@ -23,28 +23,30 @@ from app.models import (
     SeverityCounts,
 )
 from app.raw import sanitize_mermaid
+from app.routes.artifacts import router as artifacts_router
+from app.routes.pages import router as pages_router
 from app.routes.raw import router as raw_router
 
 NOW = datetime(2026, 12, 29, 12, 0, tzinfo=UTC)
 SHA = "a" * 40
 
 
-def make_repo() -> RepoRef:
+def make_repo(*, sha: str = SHA) -> RepoRef:
     return RepoRef(
         owner="octocat",
         name="Hello-World",
         repo_id=42,
         default_branch="main",
-        sha=SHA,
+        sha=sha,
     )
 
 
-def make_summary() -> RepoSummary:
+def make_summary(*, sha: str = SHA) -> RepoSummary:
     return RepoSummary(
         owner="octocat",
         repo="Hello-World",
-        sha=SHA,
-        short_sha=SHA[:7],
+        sha=sha,
+        short_sha=sha[:7],
         schema_versions={"scan": "2.0", "map": "2.1", "brief": "2.2"},
         generated_at=NOW,
         verdict=ReadinessVerdict.READY,
@@ -56,6 +58,20 @@ def make_summary() -> RepoSummary:
         incomplete=False,
         warnings=[],
     )
+
+
+def make_artifacts(*, short_sha: str = SHA[:7]) -> dict[ArtifactKind, bytes]:
+    return {
+        ArtifactKind.REPORT_HTML: f"<html>report {short_sha}</html>".encode(),
+        ArtifactKind.MAP_HTML: b"<html>map</html>",
+        ArtifactKind.BRIEF_HTML: b"<html>brief</html>",
+        ArtifactKind.SCAN_JSON: b'{"schema_version":"2.0"}',
+        ArtifactKind.MAP_JSON: b'{"schema_version":"2.1"}',
+        ArtifactKind.BRIEF_JSON: b'{"schema_version":"2.2"}',
+        ArtifactKind.PROMPT_MD: b"# Prompt bundle\n\nDo the review.\n",
+        ArtifactKind.BRIEF_MD: b"# Brief\n\nRead the entry point.\n",
+        ArtifactKind.MAP_MMD: b"flowchart TD\n  A --> B\n",
+    }
 
 
 async def make_store(
@@ -76,21 +92,15 @@ async def make_store(
         finished_at=NOW,
         expires_at=NOW + timedelta(hours=24),
     )
+    artifacts = make_artifacts()
+    artifacts[ArtifactKind.PROMPT_MD] = prompt
+    artifacts[ArtifactKind.BRIEF_MD] = brief
+    artifacts[ArtifactKind.MAP_MMD] = mermaid
     bundle = ScanBundle(
         job_id=job.job_id,
         repo=job.repo,
         summary=make_summary(),
-        artifacts={
-            ArtifactKind.REPORT_HTML: b"<html>report</html>",
-            ArtifactKind.MAP_HTML: b"<html>map</html>",
-            ArtifactKind.BRIEF_HTML: b"<html>brief</html>",
-            ArtifactKind.SCAN_JSON: b'{"schema_version":"2.0"}',
-            ArtifactKind.MAP_JSON: b'{"schema_version":"2.1"}',
-            ArtifactKind.BRIEF_JSON: b'{"schema_version":"2.2"}',
-            ArtifactKind.PROMPT_MD: prompt,
-            ArtifactKind.BRIEF_MD: brief,
-            ArtifactKind.MAP_MMD: mermaid,
-        },
+        artifacts=artifacts,
     )
     await store.put_bundle(job, bundle)
     return store
@@ -120,9 +130,9 @@ def test_sanitize_mermaid_directives_and_controls(source: str, expected: str) ->
         "flowchart TD\n  A[<script>alert(1)</script>] --> B",
         "flowchart TD\n  A[<iframe src=x>] --> B",
         "flowchart TD\n  A[img onerror=alert(1)] --> B",
-        "flowchart TD\n  click A \"https://evil.test\"",
+        'flowchart TD\n  click A "https://evil.test"',
         "sequenceDiagram\n  Alice->>Bob: hello",
-        "flowchart TD\n  A[\"https://evil.test\"] --> B",
+        'flowchart TD\n  A["https://evil.test"] --> B',
     ],
 )
 def test_sanitize_mermaid_rejects_active_or_non_flowchart_content(source: str) -> None:
@@ -196,10 +206,7 @@ async def test_mermaid_export_sanitizes_and_sets_plain_text_headers(settings: Se
     assert response.status_code == 200
     assert response.text == "flowchart TD\n  A --> B"
     assert response.headers["content-type"] == "text/plain; charset=utf-8"
-    assert (
-        response.headers["content-disposition"]
-        == 'inline; filename="octocat-Hello-World.mmd"'
-    )
+    assert response.headers["content-disposition"] == 'inline; filename="octocat-Hello-World.mmd"'
     assert response.headers["cache-control"] == "no-store"
 
 
@@ -259,3 +266,47 @@ async def test_summary_route_rejects_mismatched_short_sha_and_invalid_repo(
 
     assert mismatch.status_code == 404
     assert invalid.status_code == 400
+
+
+async def test_old_commit_links_remain_readable_after_newer_scan(settings: Settings) -> None:
+    store = MemoryArtifactStore(settings, clock=lambda: NOW)
+    commits = (
+        ("a" * 40, UUID("00000000-0000-4000-8000-00000000000a"), NOW),
+        ("b" * 40, UUID("00000000-0000-4000-8000-00000000000b"), NOW + timedelta(seconds=1)),
+    )
+    for sha, job_id, completed_at in commits:
+        repo = make_repo(sha=sha)
+        job = ScanJob(
+            job_id=job_id,
+            repo=repo,
+            status=ScanJobStatus.COMPLETE,
+            offline=True,
+            attempts=1,
+            created_at=completed_at,
+            finished_at=completed_at,
+            expires_at=NOW + timedelta(hours=24),
+        )
+        bundle = ScanBundle(
+            job_id=job_id,
+            repo=repo,
+            summary=make_summary(sha=sha),
+            artifacts=make_artifacts(short_sha=sha[:7]),
+        )
+        await store.put_bundle(job, bundle)
+
+    app = create_app(settings, [artifacts_router, raw_router, pages_router])
+    app.state.artifact_store = store
+    client = TestClient(app)
+
+    for sha, _job_id, _completed_at in commits:
+        short_sha = sha[:7]
+        viewer = client.get(f"/r/octocat/Hello-World/{short_sha}")
+        artifact = client.get(f"/artifacts/octocat/Hello-World/{short_sha}/report.html")
+        summary = client.get(f"/api/r/octocat/Hello-World/{short_sha}/summary.json")
+
+        assert viewer.status_code == 200
+        assert f"octocat/Hello-World@{short_sha}" in viewer.text
+        assert artifact.status_code == 200
+        assert f"report {short_sha}" in artifact.text
+        assert summary.status_code == 200
+        assert summary.json()["sha"] == sha
