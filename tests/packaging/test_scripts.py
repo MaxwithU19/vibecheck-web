@@ -133,6 +133,8 @@ def test_ci_workflow_runs_tests_ruff_and_docker_build() -> None:
     assert "test" in jobs and "docker" in jobs
 
     test_steps = "\n".join(str(step.get("run", "")) for step in jobs["test"]["steps"])
+    assert ".[dev,e2e]" in test_steps
+    assert "playwright install --with-deps chromium" in test_steps
     assert "ruff check ." in test_steps
     assert "ruff format --check app tests scripts" in test_steps
     assert "pytest tests" in test_steps

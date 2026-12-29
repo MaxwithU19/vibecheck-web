@@ -46,11 +46,7 @@ def render_badge(
 
     verdict = summary.verdict if summary is not None else ReadinessVerdict.UNKNOWN
     status_text, status_fill = _VERDICT_DISPLAY[verdict]
-    title = (
-        f"vibecheck: {summary.readiness_label}"
-        if summary is not None
-        else "vibecheck: no scan"
-    )
+    title = f"vibecheck: {summary.readiness_label}" if summary is not None else "vibecheck: no scan"
 
     left_width = _segment_width(BADGE_LEFT_LABEL)
     right_width = _segment_width(status_text)

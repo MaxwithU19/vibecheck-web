@@ -295,8 +295,7 @@ async def test_large_cached_scan_is_budgeted_end_to_end(settings: Settings) -> N
                 "severity": "fix_now",
                 "title": "Large finding",
                 "snippet": "".join(
-                    hashlib.sha256(f"{index}:{block}".encode()).hexdigest()
-                    for block in range(80)
+                    hashlib.sha256(f"{index}:{block}".encode()).hexdigest() for block in range(80)
                 )[:5_000],
             }
             for index in range(100)

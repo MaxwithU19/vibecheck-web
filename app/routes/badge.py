@@ -24,10 +24,7 @@ def _if_none_match(request: Request, etag: str) -> bool:
     header = request.headers.get("if-none-match")
     if not header:
         return False
-    return any(
-        candidate.strip() in {"*", etag, f"W/{etag}"}
-        for candidate in header.split(",")
-    )
+    return any(candidate.strip() in {"*", etag, f"W/{etag}"} for candidate in header.split(","))
 
 
 @router.get("/badge/{owner}/{repo}.svg")
