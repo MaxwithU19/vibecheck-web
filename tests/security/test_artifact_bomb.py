@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -67,6 +68,20 @@ def _bundle_with_bomb() -> tuple[ScanJob, ScanBundle]:
         artifacts=artifacts,
         summary=summary,
     )
+
+
+def test_write_guard_rejects_max_size_incompressible_artifact() -> None:
+    body = os.urandom(8_388_608)
+
+    with pytest.raises(ArtifactLimitError, match="compressed"):
+        compress_artifact(body)
+
+
+def test_write_guard_rejects_compressed_expansion_at_small_boundary() -> None:
+    body = os.urandom(2048)
+
+    with pytest.raises(ArtifactLimitError, match="compressed"):
+        compress_artifact(body, max_bytes=2048)
 
 
 async def test_write_guard_rejects_100_to_1_artifact_bomb(settings: Settings) -> None:

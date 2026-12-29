@@ -46,6 +46,8 @@ def compress_artifact(
     if len(body) > max_bytes:
         raise ArtifactLimitError("Artifact exceeds the configured size limit.")
     compressed = gzip.compress(body, compresslevel=6, mtime=0)
+    if len(compressed) > max_bytes:
+        raise ArtifactLimitError("Artifact compressed body exceeds the configured size limit.")
     ratio = len(body) / len(compressed)
     if ratio > max_ratio:
         raise ArtifactLimitError(f"Artifact expansion ratio exceeds {max_ratio}:1.")
